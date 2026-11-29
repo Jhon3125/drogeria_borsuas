@@ -1,5 +1,15 @@
-﻿persistence:
-  enabled: false
+persistence:
+  enabled: true
+  type: pvc
+  storageClassName: standard
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+
+deploymentStrategy:
+  type: Recreate
+  rollingUpdate: null
+
 resources:
   limits:
     memory: 512Mi

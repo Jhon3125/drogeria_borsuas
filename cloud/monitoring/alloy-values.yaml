@@ -1,0 +1,70 @@
+controller:
+  type: deployment
+  replicas: 1
+
+rbac:
+  create: false
+
+serviceAccount:
+  create: true
+  name: alloy
+
+alloy:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+  configMap:
+    create: true
+    content: |
+      discovery.kubernetes "borsuas_pods" {
+        role = "pod"
+
+        namespaces {
+          names = ["borsuas"]
+        }
+      }
+
+      discovery.relabel "borsuas_logs" {
+        targets = discovery.kubernetes.borsuas_pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          regex = "borsuas"
+          action = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label = "container"
+        }
+
+        rule {
+          target_label = "app"
+          replacement = "borsuas"
+        }
+      }
+
+      loki.source.kubernetes "borsuas_logs" {
+        targets = discovery.relabel.borsuas_logs.output
+        forward_to = [loki.write.local.receiver]
+      }
+
+      loki.write "local" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }

@@ -1,18 +1,28 @@
-﻿alertmanager:
+alertmanager:
   enabled: false
+
 kube-state-metrics:
   enabled: true
+
 prometheus-node-exporter:
   enabled: false
+
 prometheus-pushgateway:
   enabled: false
+
 server:
   persistentVolume:
-    enabled: false
+    enabled: true
+    storageClass: standard
+    accessModes:
+      - ReadWriteOnce
+    size: 5Gi
+
   resources:
     limits:
       memory: 768Mi
     requests:
       cpu: 100m
       memory: 256Mi
+
   retention: 24h
