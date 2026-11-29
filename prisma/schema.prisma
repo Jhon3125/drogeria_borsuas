@@ -48,6 +48,7 @@ enum TipoMovimiento {
 
 enum EstadoDespacho {
   PENDIENTE
+  SALIDA_CONFIRMADA
   EN_RUTA
   ENTREGADO
   REPROGRAMADO

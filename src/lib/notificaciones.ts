@@ -14,6 +14,7 @@ type NuevaNotificacion = {
     enlace?: string | null;
     claveUnica: string;
     roles: readonly RolUsuario[];
+    usuarioIds?: readonly number[];
     reactivarResueltas?: boolean;
 };
 
@@ -23,82 +24,107 @@ export async function crearNotificaciones(
     tx: Prisma.TransactionClient,
     notificacion: NuevaNotificacion
 ) {
-    const titulo = notificacion.titulo.trim();
-    const mensaje = notificacion.mensaje.trim();
-    const claveUnica = notificacion.claveUnica.trim();
+    return crearNotificacionesEnLote(tx, [notificacion]);
+}
 
-    const enlace = notificacion.enlace?.trim() || null;
+export async function crearNotificacionesEnLote(
+    tx: Prisma.TransactionClient,
+    notificaciones: readonly NuevaNotificacion[]
+) {
+    if (notificaciones.length === 0) return;
 
-    if (enlace && enlace.length > 300) {
-        throw new Error("El enlace de la notificación es demasiado largo.");
-    }
+    const preparadas = notificaciones.map((notificacion) => {
+        const titulo = notificacion.titulo.trim();
+        const mensaje = notificacion.mensaje.trim();
+        const claveUnica = notificacion.claveUnica.trim();
+        const enlace = notificacion.enlace?.trim() || null;
 
-    if (!titulo || titulo.length > 160) {
-        throw new Error("El título de la notificación no es válido.");
-    }
+        if (enlace && enlace.length > 300) {
+            throw new Error("El enlace de la notificación es demasiado largo.");
+        }
+        if (!titulo || titulo.length > 160) {
+            throw new Error("El título de la notificación no es válido.");
+        }
+        if (!mensaje || !claveUnica || claveUnica.length > 191) {
+            throw new Error("Los datos de la notificación no son válidos.");
+        }
 
-    if (!mensaje || !claveUnica || claveUnica.length > 191) {
-        throw new Error("Los datos de la notificación no son válidos.");
-    }
+        return { ...notificacion, titulo, mensaje, claveUnica, enlace };
+    });
 
-    const rolesDestino = [
-        ...new Set<RolUsuario>([
-            ...ROLES_ADMIN,
-            ...notificacion.roles,
-        ]),
-    ];
+    const rolesDestino = [...new Set<RolUsuario>([
+        ...ROLES_ADMIN,
+        ...preparadas.flatMap((notificacion) => notificacion.roles),
+    ])];
+    const usuarioIdsDestino = [...new Set(
+        preparadas.flatMap((notificacion) => notificacion.usuarioIds ?? [])
+            .filter((id) => Number.isSafeInteger(id) && id > 0)
+    )];
 
     const usuarios = await tx.usuario.findMany({
         where: {
             estado: "ACTIVO",
-            rol: { in: rolesDestino },
+            OR: [
+                { rol: { in: rolesDestino } },
+                ...(usuarioIdsDestino.length
+                    ? [{ id: { in: usuarioIdsDestino } }]
+                    : []),
+            ],
         },
-        select: { id: true },
+        select: { id: true, rol: true },
     });
-
     if (usuarios.length === 0) return;
 
-    const prioridad = notificacion.prioridad ?? "INFO";
+    const ahora = new Date();
+    const paraCrear = [];
 
-    // Reactivar únicamente notificaciones que ya estaban resueltas.
-    if (notificacion.reactivarResueltas) {
-        await tx.notificacion.updateMany({
-            where: {
-                usuarioId: {
-                    in: usuarios.map((usuario) => usuario.id),
-                },
-                claveUnica,
-                resueltaEn: { not: null },
-            },
-            data: {
-                categoria: notificacion.categoria,
-                prioridad,
-                titulo,
-                mensaje,
-                enlace,
-                leidaEn: null,
-                resueltaEn: null,
-                actualizadaEn: new Date(),
-            },
-        });
-    }
+    for (const notificacion of preparadas) {
+        const rolesNotificacion = new Set<RolUsuario>([
+            ...ROLES_ADMIN,
+            ...notificacion.roles,
+        ]);
+        const idsNotificacion = new Set(notificacion.usuarioIds ?? []);
+        const destinatarios = usuarios.filter((usuario) =>
+            rolesNotificacion.has(usuario.rol) || idsNotificacion.has(usuario.id)
+        );
+        if (destinatarios.length === 0) continue;
 
-    // Crear notificaciones nuevas sin duplicar las existentes.
-    await tx.notificacion.createMany({
-        data: usuarios.map((usuario) => ({
-            usuarioId: usuario.id,
+        const prioridad = notificacion.prioridad ?? "INFO";
+        const where = {
+            usuarioId: { in: destinatarios.map((usuario) => usuario.id) },
+            claveUnica: notificacion.claveUnica,
+        };
+        const contenido = {
             categoria: notificacion.categoria,
             prioridad,
-            titulo,
-            mensaje,
-            enlace,
-            claveUnica,
-            actualizadaEn: new Date(),
-        })),
-        skipDuplicates: true,
-    });
-}
+            titulo: notificacion.titulo,
+            mensaje: notificacion.mensaje,
+            enlace: notificacion.enlace,
+            actualizadaEn: ahora,
+        };
 
+        if (notificacion.reactivarResueltas) {
+            await tx.notificacion.updateMany({
+                where: { ...where, resueltaEn: { not: null } },
+                data: { ...contenido, leidaEn: null, resueltaEn: null },
+            });
+        }
+
+        // Actualiza el contenido activo sin cambiar su estado de lectura.
+        await tx.notificacion.updateMany({
+            where: { ...where, resueltaEn: null },
+            data: contenido,
+        });
+
+        paraCrear.push(...destinatarios.map((usuario) => ({
+            usuarioId: usuario.id,
+            ...contenido,
+            claveUnica: notificacion.claveUnica,
+        })));
+    }
+
+    await tx.notificacion.createMany({ data: paraCrear, skipDuplicates: true });
+}
 export async function resolverNotificacion(
     tx: Prisma.TransactionClient,
     claveUnica: string

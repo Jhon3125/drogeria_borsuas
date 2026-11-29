@@ -6,6 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
+import { crearNotificaciones } from "@/lib/notificaciones";
 
 export type EstadoRegistroCobro =
   | { ok?: string; error?: string }
@@ -97,6 +98,7 @@ export async function registrarCobroVenta(
           },
           select: {
             id: true,
+            vendedorId: true,
             estado: true,
             importeTotal: true,
             pagos: {
@@ -170,6 +172,19 @@ export async function registrarCobroVenta(
             metodoPago: x.metodoPago,
           },
         });
+
+        if (nuevoSaldo.lessThanOrEqualTo(0)) {
+          await crearNotificaciones(tx, {
+            categoria: "VENTAS",
+            prioridad: "INFO",
+            titulo: "Venta totalmente pagada",
+            mensaje: `La venta #${x.ventaId} quedó totalmente pagada y puede continuar su preparación logística.`,
+            enlace: `/dashboard/ventas/${x.ventaId}`,
+            claveUnica: `venta:${x.ventaId}:pagada`,
+            roles: ["ALMACEN"],
+            usuarioIds: [venta.vendedorId],
+          });
+        }
 
         return "Cobro registrado correctamente.";
       },

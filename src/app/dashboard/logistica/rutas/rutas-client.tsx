@@ -34,6 +34,7 @@ import {
 
 type EstadoDespacho =
     | "PENDIENTE"
+    | "SALIDA_CONFIRMADA"
     | "EN_RUTA"
     | "ENTREGADO"
     | "REPROGRAMADO"
@@ -77,6 +78,10 @@ const ESTADOS = {
         label: "Programada",
         className: "bg-blue-50 text-blue-700 ring-blue-200",
     },
+    SALIDA_CONFIRMADA: {
+        label: "Salida confirmada",
+        className: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+    },
     EN_CURSO: {
         label: "En curso",
         className: "bg-amber-50 text-amber-700 ring-amber-200",
@@ -112,6 +117,7 @@ function estadoRuta(ruta: RutaItem): EstadoRuta {
     if (estados.includes("EN_RUTA")) return "EN_CURSO";
     if (estados.every((e) => e === "ENTREGADO")) return "ENTREGADA";
     if (estados.every((e) => e === "REPROGRAMADO")) return "REPROGRAMADA";
+    if (estados.every((e) => e === "SALIDA_CONFIRMADA")) return "SALIDA_CONFIRMADA";
     if (estados.includes("CANCELADO")) return "CANCELADA";
     if (estados.includes("PENDIENTE")) return "PROGRAMADA";
 
@@ -1012,7 +1018,9 @@ export function RutasClient({
                                                                     : "bg-blue-50 text-blue-700"
                                                             }`}
                                                     >
-                                                        {despacho.estado.replaceAll("_", " ")}
+                                                        {despacho.estado === "SALIDA_CONFIRMADA"
+                                                            ? "Salida confirmada"
+                                                            : despacho.estado.replaceAll("_", " ")}
                                                     </span>
                                                 </div>
 

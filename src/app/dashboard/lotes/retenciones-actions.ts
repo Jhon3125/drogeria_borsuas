@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { exigirRol } from "@/lib/guard";
 import { prisma } from "@/lib/prisma";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 
 type EstadoAccion = {
     ok?: string;
@@ -182,6 +183,7 @@ export async function registrarRetencionLote(
                     registradoPorId: usuarioId,
                 },
             });
+            await sincronizarAlertasStockMinimo(tx, [productoId]);
         }, {
             isolationLevel:
                 Prisma.TransactionIsolationLevel.Serializable,
@@ -285,6 +287,7 @@ export async function liberarRetencionLote(
                     "La retención cambió de estado. Actualiza la página."
                 );
             }
+            await sincronizarAlertasStockMinimo(tx, [productoId]);
         }, {
             isolationLevel:
                 Prisma.TransactionIsolationLevel.Serializable,

@@ -15,7 +15,7 @@ export async function obtenerResumenNotificaciones() {
     const [notificaciones, noLeidas] = await Promise.all([
         prisma.notificacion.findMany({
             where: { usuarioId },
-            orderBy: { creadaEn: "desc" },
+            orderBy: { actualizadaEn: "desc" },
             take: 10,
             select: {
                 id: true,
@@ -27,6 +27,7 @@ export async function obtenerResumenNotificaciones() {
                 leidaEn: true,
                 resueltaEn: true,
                 creadaEn: true,
+                actualizadaEn: true,
             },
         }),
 
@@ -44,6 +45,7 @@ export async function obtenerResumenNotificaciones() {
             leidaEn: notificacion.leidaEn?.toISOString() ?? null,
             resueltaEn: notificacion.resueltaEn?.toISOString() ?? null,
             creadaEn: notificacion.creadaEn.toISOString(),
+            actualizadaEn: notificacion.actualizadaEn.toISOString(),
         })),
         noLeidas,
         puedeEjecutarPrueba,
@@ -58,7 +60,7 @@ export async function marcarNotificacionLeida(id: number) {
         throw new Error("El identificador de la notificación no es válido.");
     }
 
-    await prisma.notificacion.updateMany({
+    const actualizado = await prisma.notificacion.updateMany({
         where: {
             id,
             usuarioId,
@@ -69,7 +71,7 @@ export async function marcarNotificacionLeida(id: number) {
         },
     });
 
-    return { success: true };
+    return { success: true, changed: actualizado.count === 1 };
 }
 
 export async function marcarTodasLeidas() {

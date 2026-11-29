@@ -5,6 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
 import { crearNotificaciones } from "@/lib/notificaciones";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 
 const ADMIN = ["SUPER_ADMIN", "ADMIN"] as const;
 const GESTION = ["SUPER_ADMIN", "ADMIN", "ALMACEN"] as const;
@@ -51,7 +52,23 @@ export async function cambiarVehiculo(d: FormData) {
   const vehiculo = await prisma.vehiculo.findUnique({ where: { id } });
   if (!vehiculo) throw new Error("Vehículo inexistente.");
   if (vehiculo.estado) {
-    const asignadas = await prisma.hojaRuta.count({ where: { vehiculoId: id, despachos: { some: { estado: { in: ["PENDIENTE", "EN_RUTA"] } } } } });
+    const asignadas = await prisma.hojaRuta.count({
+      where: {
+        vehiculoId: id,
+        despachos: {
+          some: {
+            OR: [
+              { estado: { in: ["PENDIENTE", "SALIDA_CONFIRMADA", "EN_RUTA"] } },
+              {
+                estado: "REPROGRAMADO",
+                salidaInventarioEn: { not: null },
+                devolucionInventarioEn: null,
+              },
+            ],
+          },
+        },
+      },
+    });
     if (asignadas) {
       redirect(
         "/dashboard/logistica/vehiculos?error=vehiculo-con-rutas-activas"
@@ -77,16 +94,25 @@ export async function consultarRecursosOcupados(fechaRaw: string) {
 
   const rutasActivas = await prisma.hojaRuta.findMany({
     where: {
-      fecha: {
-        lt: diaFin,
-      },
-      despachos: {
-        some: {
-          estado: {
-            in: ["PENDIENTE", "EN_RUTA"],
+      OR: [
+        {
+          fecha: { gte: diaInicio, lt: diaFin },
+          despachos: {
+            some: {
+              estado: { in: ["PENDIENTE", "SALIDA_CONFIRMADA", "EN_RUTA"] },
+            },
           },
         },
-      },
+        {
+          despachos: {
+            some: {
+              estado: "REPROGRAMADO",
+              salidaInventarioEn: { not: null },
+              devolucionInventarioEn: null,
+            },
+          },
+        },
+      ],
     },
     select: {
       conductorId: true,
@@ -157,17 +183,30 @@ export async function crearRuta(d: FormData) {
     const diaFin = new Date(diaInicio.getTime() + 86400000);
     const duplicados = await tx.hojaRuta.count({
       where: {
-        fecha: {
-          lt: diaFin,
-        },
-        OR: [{ conductorId }, { vehiculoId }],
-        despachos: {
-          some: {
-            estado: {
-              in: ["PENDIENTE", "EN_RUTA"],
-            },
+        AND: [
+          { OR: [{ conductorId }, { vehiculoId }] },
+          {
+            OR: [
+              {
+                fecha: { gte: diaInicio, lt: diaFin },
+                despachos: {
+                  some: {
+                    estado: { in: ["PENDIENTE", "SALIDA_CONFIRMADA", "EN_RUTA"] },
+                  },
+                },
+              },
+              {
+                despachos: {
+                  some: {
+                    estado: "REPROGRAMADO",
+                    salidaInventarioEn: { not: null },
+                    devolucionInventarioEn: null,
+                  },
+                },
+              },
+            ],
           },
-        },
+        ],
       },
     });
     if (duplicados) {
@@ -209,12 +248,76 @@ export async function crearRuta(d: FormData) {
   exito("/dashboard/logistica/rutas?ok=creada");
 }
 
-/** La salida ocurre una sola vez, al iniciar la ruta. No volver a descontar al entregar. */
-export async function actualizarDespacho(d: FormData) {
-  const usuario = await exigirRol(["SUPER_ADMIN", "ADMIN", "ALMACEN", "CONDUCTOR"]);
+/** Acción específica para confirmar la salida física desde Almacén. */
+export async function confirmarSalidaDespacho(d: FormData) {
+  d.set("estado", "SALIDA_CONFIRMADA");
+  return procesarEstadoDespacho(d);
+}
+
+/** El conductor inicia el recorrido después de que Almacén confirmó la salida. */
+export async function iniciarRecorridoDespacho(d: FormData) {
+  const usuario = await exigirRol(["CONDUCTOR"]);
   const id = numero(d, "id");
+  await prisma.$transaction(async tx => {
+    const despacho = await tx.despacho.findUnique({
+      where: { id },
+      include: { hojaRuta: true, detalles: { select: { id: true } }, venta: true },
+    });
+    if (!despacho) throw new Error("Despacho inexistente.");
+    if (despacho.hojaRuta?.conductorId !== Number(usuario.id)) throw new Error("No es tu despacho.");
+    if (!despacho.hojaRuta || despacho.detalles.length > 0) {
+      throw new Error("Despacho parcial o sin hoja de ruta: gestiona el recorrido desde su flujo específico.");
+    }
+    if (despacho.estado !== "SALIDA_CONFIRMADA" || !despacho.salidaInventarioEn) {
+      throw new Error("Almacén debe confirmar la salida física antes de iniciar el recorrido.");
+    }
+    if (despacho.venta.estado === "ANULADA") throw new Error("La venta está anulada.");
+    const actualizado = await tx.despacho.updateMany({
+      where: { id, estado: "SALIDA_CONFIRMADA", salidaInventarioEn: { not: null } },
+      data: { estado: "EN_RUTA" },
+    });
+    if (actualizado.count !== 1) throw new Error("Otro usuario modificó el despacho. Recarga la pantalla.");
+    await tx.historialDespacho.create({
+      data: {
+        despachoId: id,
+        usuarioId: Number(usuario.id),
+        estadoAnterior: "SALIDA_CONFIRMADA",
+        estadoNuevo: "EN_RUTA",
+      },
+    });
+    await crearNotificaciones(tx, {
+      categoria: "LOGISTICA",
+      prioridad: "INFO",
+      titulo: "Despacho iniciado",
+      mensaje: `El despacho #${id} de la venta #${despacho.ventaId} inició su recorrido.`,
+      enlace: `/dashboard/logistica/despachos/${id}`,
+      claveUnica: `logistica:despacho:${id}:EN_RUTA`,
+      roles: ["ALMACEN"],
+    });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
+  revalidatePath("/dashboard/logistica/despachos");
+  revalidatePath("/dashboard/logistica/rutas");
+  redirect(destinoDespacho(d, id) + "?ok=en-ruta");
+}
+
+/** Registra entrega o reprogramación; no modifica existencias. */
+export async function actualizarDespacho(d: FormData) {
   const estado = String(d.get("estado"));
-  if (!["EN_RUTA", "ENTREGADO", "REPROGRAMADO"].includes(estado)) throw new Error("Estado inválido.");
+  if (!["ENTREGADO", "REPROGRAMADO"].includes(estado)) {
+    throw new Error("Esta acción solo permite registrar una entrega o reprogramación.");
+  }
+  return procesarEstadoDespacho(d);
+}
+
+async function procesarEstadoDespacho(d: FormData) {
+  const estado = String(d.get("estado"));
+  const usuario = estado === "SALIDA_CONFIRMADA"
+    ? await exigirRol(["ALMACEN", "ADMIN", "SUPER_ADMIN"])
+    : estado === "ENTREGADO"
+      ? await exigirRol(["CONDUCTOR"])
+      : await exigirRol(["SUPER_ADMIN", "ADMIN", "ALMACEN", "CONDUCTOR"]);
+  const id = numero(d, "id");
+  if (!["SALIDA_CONFIRMADA", "ENTREGADO", "REPROGRAMADO"].includes(estado)) throw new Error("Estado inválido.");
   const observacion = String(d.get("observacion") ?? "").trim().slice(0, 500);
   if (estado === "REPROGRAMADO" && !observacion) throw new Error("Indica el motivo de la reprogramación.");
   const receptor = estado === "ENTREGADO" ? texto(d, "receptor", 120) : null;
@@ -256,29 +359,30 @@ export async function actualizarDespacho(d: FormData) {
     if (!despacho.hojaRuta || despacho.detalles.length > 0) {
       throw new Error("Despacho parcial o sin hoja de ruta: gestiona la entrega desde su flujo específico. No se modificó el inventario.");
     }
-    if ((estado === "EN_RUTA" && despacho.estado !== "PENDIENTE") ||
-      (["ENTREGADO", "REPROGRAMADO"].includes(estado) && despacho.estado !== "EN_RUTA")) throw new Error("Transición de estado no permitida.");
+    if ((estado === "SALIDA_CONFIRMADA" && despacho.estado !== "PENDIENTE") ||
+      (estado === "ENTREGADO" && despacho.estado !== "EN_RUTA") ||
+      (estado === "REPROGRAMADO" && !["SALIDA_CONFIRMADA", "EN_RUTA"].includes(despacho.estado))) throw new Error("Transición de estado no permitida.");
     if (despacho.venta.estado === "ANULADA") throw new Error("La venta está anulada.");
-    if (estado === "EN_RUTA") {
+    if (estado === "SALIDA_CONFIRMADA") {
       const totalPagado = despacho.venta.pagos.reduce(
         (total, pago) => total.add(pago.monto),
         new Prisma.Decimal(0)
       );
 
       if (totalPagado.lessThan(despacho.venta.importeTotal)) {
-        throw new Error("La venta tiene saldo pendiente. No se puede iniciar el despacho.");
+        throw new Error("La venta tiene saldo pendiente. No se puede confirmar la salida.");
       }
     }
     const resultado = await tx.despacho.updateMany({
       where: { id, estado: despacho.estado },
       data: {
-        estado: estado as "EN_RUTA" | "ENTREGADO" | "REPROGRAMADO", observacion: observacion || null,
-        ...(estado === "EN_RUTA" ? { salidaInventarioEn: new Date() } : {}),
+        estado: estado as "SALIDA_CONFIRMADA" | "ENTREGADO" | "REPROGRAMADO", observacion: observacion || null,
+        ...(estado === "SALIDA_CONFIRMADA" ? { salidaInventarioEn: new Date() } : {}),
         ...(estado === "ENTREGADO" ? { receptor, entregadoEn: new Date() } : {})
       },
     });
     if (resultado.count !== 1) throw new Error("Otro usuario modificó el despacho. Recarga la pantalla.");
-    if (estado === "EN_RUTA") {
+    if (estado === "SALIDA_CONFIRMADA") {
       if (despacho.salidaInventarioEn) throw new Error("Este despacho ya registró salida de inventario.");
       if (despacho.venta.saldoPendiente.greaterThan(0)) throw new Error("La venta tiene saldo pendiente.");
       if (!despacho.venta.detalles.length) throw new Error("La venta no tiene productos.");
@@ -353,6 +457,10 @@ export async function actualizarDespacho(d: FormData) {
         where: { id: despacho.ventaId },
         data: { estado: "DESPACHADA" },
       });
+      await sincronizarAlertasStockMinimo(
+        tx,
+        [...new Set([...cantidades.values()].map((item) => item.productoId))]
+      );
     }
 
     if (estado === "ENTREGADO") {
@@ -363,18 +471,19 @@ export async function actualizarDespacho(d: FormData) {
     await tx.historialDespacho.create({
       data: {
         despachoId: id, usuarioId: Number(usuario.id), estadoAnterior: despacho.estado,
-        estadoNuevo: estado as "EN_RUTA" | "ENTREGADO" | "REPROGRAMADO", observacion: observacion || null,
+        estadoNuevo: estado as "SALIDA_CONFIRMADA" | "ENTREGADO" | "REPROGRAMADO", observacion: observacion || null,
       }
     });
-    if (estado === "EN_RUTA") {
+    if (estado === "SALIDA_CONFIRMADA") {
       await crearNotificaciones(tx, {
         categoria: "LOGISTICA",
         prioridad: "INFO",
-        titulo: "Despacho iniciado",
-        mensaje: `El despacho #${id} de la venta #${despacho.ventaId} inició su recorrido.`,
+        titulo: "Salida de mercadería confirmada",
+        mensaje: `Almacén confirmó la salida física del despacho #${id} de la venta #${despacho.ventaId}.`,
         enlace: `/dashboard/logistica/despachos/${id}`,
-        claveUnica: `logistica:despacho:${id}:EN_RUTA`,
-        roles: ["ALMACEN"],
+        claveUnica: `logistica:despacho:${id}:SALIDA_CONFIRMADA`,
+        roles: [],
+        usuarioIds: despacho.hojaRuta ? [despacho.hojaRuta.conductorId] : [],
       });
     }
 
@@ -480,6 +589,10 @@ export async function recibirDevolucionDespacho(d: FormData) {
         }
       });
     }
+    await sincronizarAlertasStockMinimo(
+      tx,
+      [...new Set([...cantidades.values()].map((item) => item.productoId))]
+    );
     await tx.venta.update({ where: { id: despacho.ventaId }, data: { estado: "EN_PREPARACION" } });
     await crearNotificaciones(tx, {
       categoria: "INVENTARIO",
