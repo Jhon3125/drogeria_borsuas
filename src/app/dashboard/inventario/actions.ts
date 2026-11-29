@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { exigirRol } from "@/lib/guard";
 import { prisma } from "@/lib/prisma";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 import { ROLES_AJUSTE_INVENTARIO } from "@/lib/permisos";
 
 // ============================================================
@@ -398,6 +399,8 @@ export async function registrarAjusteLote(
             motivo,
           },
         });
+
+        await sincronizarAlertasStockMinimo(tx, [lote.productoId]);
       },
       {
         isolationLevel:

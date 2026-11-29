@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
 import { ROLES_COMPRAS_GESTION, ROLES_RECEPCION } from "@/lib/compras-roles";
 import { Prisma } from "@/generated/prisma/client";
+import { crearNotificaciones, resolverNotificacion } from "@/lib/notificaciones";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 
 const itemSchema = z.object({
   productoId: z.number().int().positive(),
@@ -347,6 +349,37 @@ export async function recibirCompra(form: FormData) {
         }
       });
     }
+
+    const productosAfectados = [...new Set(
+      compra.detalles
+        .filter((detalle) => Number(cantidades[String(detalle.id)] ?? 0) > 0)
+        .map((detalle) => detalle.productoId)
+    )];
+    await sincronizarAlertasStockMinimo(tx, productosAfectados);
+
+    const claveRecepcionParcial = `compra:${compraId}:recepcion-parcial`;
+    if (siguienteEstado === "PARCIAL") {
+      await crearNotificaciones(tx, {
+        categoria: "COMPRAS",
+        prioridad: "INFO",
+        titulo: "Recepción parcial de compra",
+        mensaje: `La compra #${compraId} recibió mercancía y aún mantiene cantidades pendientes.`,
+        enlace: `/dashboard/compras/${compraId}`,
+        claveUnica: claveRecepcionParcial,
+        roles: ["COMPRAS"],
+      });
+    } else {
+      await resolverNotificacion(tx, claveRecepcionParcial);
+      await crearNotificaciones(tx, {
+        categoria: "COMPRAS",
+        prioridad: "INFO",
+        titulo: "Compra recibida completamente",
+        mensaje: `La compra #${compraId} completó la recepción de mercancía.`,
+        enlace: `/dashboard/compras/${compraId}`,
+        claveUnica: `compra:${compraId}:recibida`,
+        roles: ["COMPRAS"],
+      });
+    }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
   for (const ruta of ["/dashboard/compras", "/dashboard/lotes", "/dashboard/inventario", "/dashboard/inventario/conciliacion", "/dashboard/inventario/movimientos", "/dashboard"]) revalidatePath(ruta);
 }
@@ -637,6 +670,37 @@ export async function recibirCompraConLotes(
                 `Recepción OC-${String(compraId).padStart(4, "0")}, ` +
                 `línea #${detalle.id}, lote ${partida.numeroLote}`,
             },
+          });
+        }
+
+        const productosAfectados = [...new Set(
+          partidasPreparadas.map((partida) =>
+            detalles.get(partida.detalleCompraId)!.productoId
+          )
+        )];
+        await sincronizarAlertasStockMinimo(tx, productosAfectados);
+
+        const claveRecepcionParcial = `compra:${compraId}:recepcion-parcial`;
+        if (siguienteEstado === "PARCIAL") {
+          await crearNotificaciones(tx, {
+            categoria: "COMPRAS",
+            prioridad: "INFO",
+            titulo: "Recepción parcial de compra",
+            mensaje: `La compra #${compraId} recibió mercancía y aún mantiene cantidades pendientes.`,
+            enlace: `/dashboard/compras/${compraId}`,
+            claveUnica: claveRecepcionParcial,
+            roles: ["COMPRAS"],
+          });
+        } else {
+          await resolverNotificacion(tx, claveRecepcionParcial);
+          await crearNotificaciones(tx, {
+            categoria: "COMPRAS",
+            prioridad: "INFO",
+            titulo: "Compra recibida completamente",
+            mensaje: `La compra #${compraId} completó la recepción de mercancía.`,
+            enlace: `/dashboard/compras/${compraId}`,
+            claveUnica: `compra:${compraId}:recibida`,
+            roles: ["COMPRAS"],
           });
         }
       },

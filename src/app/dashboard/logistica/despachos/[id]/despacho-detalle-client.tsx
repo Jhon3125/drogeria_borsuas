@@ -20,17 +20,21 @@ import {
 } from "lucide-react";
 import {
     actualizarDespacho,
+    confirmarSalidaDespacho,
+    iniciarRecorridoDespacho,
     recibirDevolucionDespacho,
 } from "../../actions";
 import DocumentPreview from "@/components/shared/document-preview";
 
 type Estado =
     | "PENDIENTE"
+    | "SALIDA_CONFIRMADA"
     | "EN_RUTA"
     | "ENTREGADO"
-    | "REPROGRAMADO";
+    | "REPROGRAMADO"
+    | "CANCELADO";
 
-type ModalAccion = "INICIAR" | "ENTREGAR" | "REPROGRAMAR" | "DEVOLVER" | null;
+type ModalAccion = "INICIAR" | "RECORRIDO" | "ENTREGAR" | "REPROGRAMAR" | "DEVOLVER" | null;
 
 type Despacho = {
     id: number;
@@ -93,6 +97,10 @@ const estados: Record<Estado, { texto: string; clase: string }> = {
         texto: "Pendiente",
         clase: "bg-blue-50 text-blue-700 ring-blue-200",
     },
+    SALIDA_CONFIRMADA: {
+        texto: "Salida confirmada",
+        clase: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+    },
     EN_RUTA: {
         texto: "En ruta",
         clase: "bg-sky-50 text-sky-700 ring-sky-200",
@@ -104,6 +112,10 @@ const estados: Record<Estado, { texto: string; clase: string }> = {
     REPROGRAMADO: {
         texto: "Reprogramado",
         clase: "bg-amber-50 text-amber-800 ring-amber-200",
+    },
+    CANCELADO: {
+        texto: "Cancelado",
+        clase: "bg-red-50 text-red-700 ring-red-200",
     },
 };
 
@@ -180,10 +192,12 @@ function Dato({
 export default function DespachoDetalleClient({
     despacho,
     esConductor,
+    esAlmacen,
     puedeGestionarDevolucion,
 }: {
     despacho: Despacho;
     esConductor: boolean;
+    esAlmacen: boolean;
     puedeGestionarDevolucion: boolean;
 }) {
     const [modal, setModal] = useState<ModalAccion>(null);
@@ -213,7 +227,7 @@ export default function DespachoDetalleClient({
     function accionDisponible() {
         if (!despacho.gestionCompleta) return null;
 
-        if (despacho.estado === "PENDIENTE") {
+        if (despacho.estado === "PENDIENTE" && esAlmacen) {
             return (
                 <button
                     type="button"
@@ -221,30 +235,61 @@ export default function DespachoDetalleClient({
                     className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#123E70] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0D315B]"
                 >
                     <Download className="h-4 w-4" />
-                    Iniciar despacho
+                    Confirmar salida física
                 </button>
+            );
+        }
+
+        if (despacho.estado === "SALIDA_CONFIRMADA") {
+            return (
+                <>
+                    {esConductor && (
+                        <button
+                            type="button"
+                            onClick={() => setModal("RECORRIDO")}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#123E70] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0D315B]"
+                        >
+                            <Truck className="h-4 w-4" />
+                            Iniciar recorrido
+                        </button>
+                    )}
+                    {(puedeGestionarDevolucion || esConductor) && (
+                        <button
+                            type="button"
+                            onClick={() => setModal("REPROGRAMAR")}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100"
+                        >
+                            <RefreshCw className="h-4 w-4" />
+                            Reprogramar
+                        </button>
+                    )}
+                </>
             );
         }
 
         if (despacho.estado === "EN_RUTA") {
             return (
                 <>
-                    <button
-                        type="button"
-                        onClick={() => setModal("ENTREGAR")}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
-                    >
-                        <CheckCircle2 className="h-4 w-4" />
-                        Confirmar entrega
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setModal("REPROGRAMAR")}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100"
-                    >
-                        <RefreshCw className="h-4 w-4" />
-                        Reprogramar
-                    </button>
+                    {esConductor && (
+                        <button
+                            type="button"
+                            onClick={() => setModal("ENTREGAR")}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+                        >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Confirmar entrega
+                        </button>
+                    )}
+                    {(puedeGestionarDevolucion || esConductor) && (
+                        <button
+                            type="button"
+                            onClick={() => setModal("REPROGRAMAR")}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100"
+                        >
+                            <RefreshCw className="h-4 w-4" />
+                            Reprogramar
+                        </button>
+                    )}
                 </>
             );
         }
@@ -636,8 +681,10 @@ export default function DespachoDetalleClient({
                                 </p>
                                 <h2 className="mt-1 text-xl font-bold text-[#123E70]">
                                     {modal === "INICIAR"
-                                        ? "Iniciar despacho"
-                                        : modal === "ENTREGAR"
+                                        ? "Confirmar salida física"
+                                        : modal === "RECORRIDO"
+                                            ? "Iniciar recorrido"
+                                            : modal === "ENTREGAR"
                                             ? "Confirmar entrega"
                                             : modal === "REPROGRAMAR"
                                                 ? "Reprogramar entrega"
@@ -655,21 +702,38 @@ export default function DespachoDetalleClient({
                         </div>
 
                         {modal === "INICIAR" && (
-                            <form action={actualizarDespacho} className="space-y-4 p-5">
+                            <form action={confirmarSalidaDespacho} className="space-y-4 p-5">
                                 <input
                                     type="hidden"
                                     name="returnTo"
                                     value={`/dashboard/logistica/despachos/${despacho.id}`}
                                 />
                                 <input type="hidden" name="id" value={despacho.id} />
-                                <input type="hidden" name="estado" value="EN_RUTA" />
                                 <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
                                     Al confirmar, se descontarán las cantidades de sus lotes y
-                                    se registrará la salida de inventario. Esta operación solo
-                                    se realiza una vez.
+                                    se registrará la salida física de inventario. Esta operación
+                                    solo se realiza una vez.
                                 </p>
                                 <button className="w-full rounded-lg bg-[#123E70] px-4 py-3 text-sm font-semibold text-white">
-                                    Confirmar salida
+                                    Confirmar salida física
+                                </button>
+                            </form>
+                        )}
+
+                        {modal === "RECORRIDO" && (
+                            <form action={iniciarRecorridoDespacho} className="space-y-4 p-5">
+                                <input
+                                    type="hidden"
+                                    name="returnTo"
+                                    value={`/dashboard/logistica/despachos/${despacho.id}`}
+                                />
+                                <input type="hidden" name="id" value={despacho.id} />
+                                <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
+                                    Confirma que inicias el recorrido. Esta acción no modifica
+                                    las existencias de inventario.
+                                </p>
+                                <button className="w-full rounded-lg bg-[#123E70] px-4 py-3 text-sm font-semibold text-white">
+                                    Iniciar recorrido
                                 </button>
                             </form>
                         )}
