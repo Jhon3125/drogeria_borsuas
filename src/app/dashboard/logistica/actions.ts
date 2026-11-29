@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
+import { crearNotificaciones } from "@/lib/notificaciones";
 
 const ADMIN = ["SUPER_ADMIN", "ADMIN"] as const;
 const GESTION = ["SUPER_ADMIN", "ADMIN", "ALMACEN"] as const;
@@ -61,6 +62,48 @@ export async function cambiarVehiculo(d: FormData) {
   exito("/dashboard/logistica/vehiculos?ok=actualizado");
 }
 
+export async function consultarRecursosOcupados(fechaRaw: string) {
+  await exigirRol([...GESTION]);
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(fechaRaw) ||
+    Number.isNaN(Date.parse(`${fechaRaw}T12:00:00Z`))
+  ) {
+    throw new Error("Fecha inválida.");
+  }
+
+  const diaInicio = new Date(`${fechaRaw}T00:00:00.000Z`);
+  const diaFin = new Date(diaInicio.getTime() + 86400000);
+
+  const rutasActivas = await prisma.hojaRuta.findMany({
+    where: {
+      fecha: {
+        lt: diaFin,
+      },
+      despachos: {
+        some: {
+          estado: {
+            in: ["PENDIENTE", "EN_RUTA"],
+          },
+        },
+      },
+    },
+    select: {
+      conductorId: true,
+      vehiculoId: true,
+    },
+  });
+
+  return {
+    conductoresOcupados: [
+      ...new Set(rutasActivas.map((ruta) => ruta.conductorId)),
+    ],
+    vehiculosOcupados: [
+      ...new Set(rutasActivas.map((ruta) => ruta.vehiculoId)),
+    ],
+  };
+}
+
 export async function crearRuta(d: FormData) {
   await exigirRol([...GESTION]);
   const conductorId = numero(d, "conductorId");
@@ -69,7 +112,7 @@ export async function crearRuta(d: FormData) {
   if (!ids.length || ids.length > 50 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error("Selecciona entre 1 y 50 órdenes válidas.");
   const fechaRaw = texto(d, "fecha", 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaRaw) || Number.isNaN(Date.parse(`${fechaRaw}T12:00:00Z`))) throw new Error("Fecha inválida.");
-  await prisma.$transaction(async tx => {
+  const resultado = await prisma.$transaction(async tx => {
     const [conductor, vehiculo, ventas] = await Promise.all([
       tx.usuario.findFirst({ where: { id: conductorId, rol: "CONDUCTOR", estado: "ACTIVO" } }),
       tx.vehiculo.findFirst({ where: { id: vehiculoId, estado: true } }),
@@ -112,10 +155,57 @@ export async function crearRuta(d: FormData) {
     const fecha = new Date(`${fechaRaw}T12:00:00.000Z`);
     const diaInicio = new Date(`${fechaRaw}T00:00:00.000Z`);
     const diaFin = new Date(diaInicio.getTime() + 86400000);
-    const duplicados = await tx.hojaRuta.count({ where: { fecha: { gte: diaInicio, lt: diaFin }, OR: [{ conductorId }, { vehiculoId }], despachos: { some: { estado: { in: ["PENDIENTE", "EN_RUTA"] } } } } });
-    if (duplicados) throw new Error("Conductor o vehículo con otra ruta activa ese día.");
-    await tx.hojaRuta.create({ data: { conductorId, vehiculoId, fecha, despachos: { create: ids.map(ventaId => ({ ventaId })) } } });
+    const duplicados = await tx.hojaRuta.count({
+      where: {
+        fecha: {
+          lt: diaFin,
+        },
+        OR: [{ conductorId }, { vehiculoId }],
+        despachos: {
+          some: {
+            estado: {
+              in: ["PENDIENTE", "EN_RUTA"],
+            },
+          },
+        },
+      },
+    });
+    if (duplicados) {
+      return "conductor-o-vehiculo-ocupado" as const;
+    }
+    const hojaRuta = await tx.hojaRuta.create({
+      data: {
+        conductorId,
+        vehiculoId,
+        fecha,
+        despachos: {
+          create: ids.map((ventaId) => ({ ventaId })),
+        },
+      },
+    });
+
+    await crearNotificaciones(tx, {
+      categoria: "LOGISTICA",
+      prioridad: "INFO",
+      titulo: "Nueva ruta programada",
+      mensaje: `Se programó la ruta #${hojaRuta.id} con ${ids.length} venta(s).`,
+      enlace: "/dashboard/logistica/rutas",
+      claveUnica: `logistica:ruta:${hojaRuta.id}:programada`,
+      roles: ["ALMACEN"],
+    });
+    return "creada" as const;
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+  if (resultado === "conductor-o-vehiculo-ocupado") {
+    redirect(
+      "/dashboard/logistica/rutas?error=conductor-o-vehiculo-ocupado"
+    );
+  }
+
+  if (resultado !== "creada") {
+    throw new Error("No se pudo programar la ruta.");
+  }
+
   exito("/dashboard/logistica/rutas?ok=creada");
 }
 
@@ -276,6 +366,41 @@ export async function actualizarDespacho(d: FormData) {
         estadoNuevo: estado as "EN_RUTA" | "ENTREGADO" | "REPROGRAMADO", observacion: observacion || null,
       }
     });
+    if (estado === "EN_RUTA") {
+      await crearNotificaciones(tx, {
+        categoria: "LOGISTICA",
+        prioridad: "INFO",
+        titulo: "Despacho iniciado",
+        mensaje: `El despacho #${id} de la venta #${despacho.ventaId} inició su recorrido.`,
+        enlace: `/dashboard/logistica/despachos/${id}`,
+        claveUnica: `logistica:despacho:${id}:EN_RUTA`,
+        roles: ["ALMACEN"],
+      });
+    }
+
+    if (estado === "ENTREGADO") {
+      await crearNotificaciones(tx, {
+        categoria: "VENTAS",
+        prioridad: "INFO",
+        titulo: "Venta entregada",
+        mensaje: `El despacho #${id} de la venta #${despacho.ventaId} fue entregado correctamente.`,
+        enlace: `/dashboard/ventas/${despacho.ventaId}`,
+        claveUnica: `logistica:despacho:${id}:ENTREGADO`,
+        roles: ["COMERCIAL"],
+      });
+    }
+
+    if (estado === "REPROGRAMADO") {
+      await crearNotificaciones(tx, {
+        categoria: "LOGISTICA",
+        prioridad: "ADVERTENCIA",
+        titulo: "Despacho reprogramado",
+        mensaje: `El despacho #${id} de la venta #${despacho.ventaId} fue reprogramado. Motivo: ${observacion}`,
+        enlace: "/dashboard",
+        claveUnica: `logistica:despacho:${id}:REPROGRAMADO`,
+        roles: ["ALMACEN", "COMERCIAL"],
+      });
+    }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
   revalidatePath("/dashboard/ventas");
   revalidatePath(`/dashboard/logistica/despachos`);
@@ -356,6 +481,15 @@ export async function recibirDevolucionDespacho(d: FormData) {
       });
     }
     await tx.venta.update({ where: { id: despacho.ventaId }, data: { estado: "EN_PREPARACION" } });
+    await crearNotificaciones(tx, {
+      categoria: "INVENTARIO",
+      prioridad: "INFO",
+      titulo: "Devolución de mercadería recibida",
+      mensaje: `Se registró la devolución del despacho #${id} correspondiente a la venta #${despacho.ventaId}.`,
+      enlace: "/dashboard",
+      claveUnica: `inventario:devolucion-despacho:${id}`,
+      roles: ["ALMACEN", "COMERCIAL"],
+    });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
   for (const ruta of ["/dashboard/logistica/despachos", "/dashboard/logistica/panel", "/dashboard/logistica/movimientos", "/dashboard/inventario", "/dashboard/ventas"]) revalidatePath(ruta);
   redirect(destinoDespacho(d, id) + "?ok=devuelto");

@@ -51,6 +51,7 @@ enum EstadoDespacho {
   EN_RUTA
   ENTREGADO
   REPROGRAMADO
+  CANCELADO
 }
 
 enum Moneda {
@@ -787,7 +788,7 @@ model HistorialOrdenPago {
 
 model ConfiguracionSistema {
   id                    Int      @id @default(1)
-  diasAlertaVencimiento Int      @default(90)
+  diasAlertaVencimiento Int      @default(30)
   actualizadoEn         DateTime @default(now()) @updatedAt
 }
 

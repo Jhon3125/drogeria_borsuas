@@ -5,6 +5,7 @@ import { RutasClient } from "./rutas-client";
 
 type SearchParams = Promise<{
   ventaId?: string | string[];
+  error?: string | string[];
 }>;
 
 export default async function RutasPage({
@@ -24,6 +25,15 @@ export default async function RutasPage({
   const ventaParam = Array.isArray(params.ventaId)
     ? params.ventaId[0]
     : params.ventaId;
+
+  const errorParam = Array.isArray(params.error)
+    ? params.error[0]
+    : params.error;
+
+  const errorProgramacion =
+    errorParam === "conductor-o-vehiculo-ocupado"
+      ? errorParam
+      : null;
 
   const ventaId = Number(ventaParam);
   const preseleccionada =
@@ -190,15 +200,16 @@ export default async function RutasPage({
 
   return (
     <RutasClient
-      rutas={rutasDTO}
-      conductores={conductores}
-      vehiculos={vehiculos}
-      ventas={elegibles}
-      puedeCrear={!conductor}
-      fechaInicial={new Date().toLocaleDateString("en-CA", {
+    rutas={rutasDTO}
+    conductores={conductores}
+    vehiculos={vehiculos}
+    ventas={elegibles}
+    puedeCrear={!conductor}
+    fechaInicial={new Date().toLocaleDateString("en-CA", {
         timeZone: "America/Lima",
-      })}
-      preseleccionada={preseleccionada}
-    />
+    })}
+    preseleccionada={preseleccionada}
+    errorProgramacion={errorProgramacion}
+/>
   );
 }

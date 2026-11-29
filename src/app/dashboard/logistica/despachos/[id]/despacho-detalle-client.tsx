@@ -28,7 +28,8 @@ type Estado =
     | "PENDIENTE"
     | "EN_RUTA"
     | "ENTREGADO"
-    | "REPROGRAMADO";
+    | "REPROGRAMADO"
+    | "CANCELADO";
 
 type ModalAccion = "INICIAR" | "ENTREGAR" | "REPROGRAMAR" | "DEVOLVER" | null;
 
@@ -104,6 +105,10 @@ const estados: Record<Estado, { texto: string; clase: string }> = {
     REPROGRAMADO: {
         texto: "Reprogramado",
         clase: "bg-amber-50 text-amber-800 ring-amber-200",
+    },
+    CANCELADO: {
+        texto: "Cancelado",
+        clase: "bg-red-50 text-red-700 ring-red-200",
     },
 };
 

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import {
@@ -15,9 +15,15 @@ import {
     Search,
     Truck,
     UserRound,
+    AlertTriangle,
+    X,
 } from "lucide-react";
 
-import { crearRuta } from "../actions";
+import {
+    crearRuta,
+    consultarRecursosOcupados,
+} from "../actions";
+
 import {
     Dialog,
     DialogContent,
@@ -30,7 +36,8 @@ type EstadoDespacho =
     | "PENDIENTE"
     | "EN_RUTA"
     | "ENTREGADO"
-    | "REPROGRAMADO";
+    | "REPROGRAMADO"
+    | "CANCELADO";
 
 type VentaOption = {
     id: number;
@@ -62,6 +69,7 @@ type Props = {
     puedeCrear: boolean;
     fechaInicial: string;
     preseleccionada: number | null;
+    errorProgramacion: string | null;
 };
 
 const ESTADOS = {
@@ -80,6 +88,10 @@ const ESTADOS = {
     REPROGRAMADA: {
         label: "Reprogramada",
         className: "bg-violet-50 text-violet-700 ring-violet-200",
+    },
+    CANCELADA: {
+        label: "Cancelada",
+        className: "bg-red-50 text-red-700 ring-red-200",
     },
     MIXTA: {
         label: "Mixta",
@@ -100,6 +112,7 @@ function estadoRuta(ruta: RutaItem): EstadoRuta {
     if (estados.includes("EN_RUTA")) return "EN_CURSO";
     if (estados.every((e) => e === "ENTREGADO")) return "ENTREGADA";
     if (estados.every((e) => e === "REPROGRAMADO")) return "REPROGRAMADA";
+    if (estados.includes("CANCELADO")) return "CANCELADA";
     if (estados.includes("PENDIENTE")) return "PROGRAMADA";
 
     return "MIXTA";
@@ -179,6 +192,7 @@ export function RutasClient({
     puedeCrear,
     fechaInicial,
     preseleccionada,
+    errorProgramacion,
 }: Props) {
     const [modalAbierto, setModalAbierto] = useState(
         Boolean(puedeCrear && preseleccionada)
@@ -205,6 +219,7 @@ export function RutasClient({
             enRuta: despachos.filter((d) => d.estado === "EN_RUTA").length,
             entregados: despachos.filter((d) => d.estado === "ENTREGADO").length,
             reprogramados: despachos.filter((d) => d.estado === "REPROGRAMADO").length,
+            cancelados: despachos.filter((d) => d.estado === "CANCELADO").length,
         };
     }, [rutas]);
 
@@ -263,6 +278,52 @@ export function RutasClient({
     const monedaSeleccionada = [...monedasSeleccionadas][0] ?? "PEN";
     const monedaUnica = monedasSeleccionadas.size <= 1;
 
+    const [alertaError, setAlertaError] = useState(errorProgramacion);
+
+    const [fechaRuta, setFechaRuta] = useState(fechaInicial);
+
+    const [conductorSeleccionado, setConductorSeleccionado] = useState("");
+    const [vehiculoSeleccionado, setVehiculoSeleccionado] = useState("");
+
+    const [disponibilidad, setDisponibilidad] = useState<{
+        conductoresOcupados: number[];
+        vehiculosOcupados: number[];
+    } | null>(null);
+
+    const [cargandoDisponibilidad, setCargandoDisponibilidad] = useState(false);
+    const [errorDisponibilidad, setErrorDisponibilidad] = useState("");
+
+    useEffect(() => {
+        let vigente = true;
+
+        setCargandoDisponibilidad(true);
+        setDisponibilidad(null);
+        setErrorDisponibilidad("");
+
+        consultarRecursosOcupados(fechaRuta)
+            .then((resultado) => {
+                if (vigente) {
+                    setDisponibilidad(resultado);
+                }
+            })
+            .catch(() => {
+                if (vigente) {
+                    setErrorDisponibilidad(
+                        "No se pudo consultar la disponibilidad de los recursos."
+                    );
+                }
+            })
+            .finally(() => {
+                if (vigente) {
+                    setCargandoDisponibilidad(false);
+                }
+            });
+
+        return () => {
+            vigente = false;
+        };
+    }, [fechaRuta]);
+
     function alternarVenta(id: number) {
         setVentasSeleccionadas((actuales) =>
             actuales.includes(id)
@@ -309,6 +370,39 @@ export function RutasClient({
                     </button>
                 )}
             </header>
+
+            {alertaError === "conductor-o-vehiculo-ocupado" && (
+                <div
+                    role="alert"
+                    className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4"
+                >
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+
+                    <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-amber-900">
+                            No se puede programar esta ruta
+                        </p>
+
+                        <p className="mt-1 text-sm text-amber-800">
+                            El conductor o el vehículo seleccionado ya tiene otra ruta
+                            activa en la fecha indicada.
+                        </p>
+
+                        <p className="mt-1 text-sm text-amber-700">
+                            Selecciona otro conductor, otro vehículo o cambia la fecha.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setAlertaError(null)}
+                        aria-label="Cerrar alerta"
+                        className="rounded-lg p-1 text-amber-700 transition hover:bg-amber-100"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+            )}
 
             {/* Indicadores */}
             <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -562,7 +656,12 @@ export function RutasClient({
                                     name="fecha"
                                     type="date"
                                     required
-                                    defaultValue={fechaInicial}
+                                    value={fechaRuta}
+                                    onChange={(e) => {
+                                        setFechaRuta(e.target.value);
+                                        setConductorSeleccionado("");
+                                        setVehiculoSeleccionado("");
+                                    }}
                                     className="h-10 w-full rounded-lg border border-slate-200 px-3 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                                 />
                             </label>
@@ -583,18 +682,51 @@ export function RutasClient({
                                     <select
                                         name="conductorId"
                                         required
-                                        defaultValue=""
-                                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                                        value={conductorSeleccionado}
+                                        onChange={(e) => setConductorSeleccionado(e.target.value)}
+                                        disabled={!disponibilidad || cargandoDisponibilidad || !!errorDisponibilidad}
+                                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100"
                                     >
                                         <option value="" disabled>
                                             Seleccionar conductor
                                         </option>
-                                        {conductores.map((conductor) => (
-                                            <option key={conductor.id} value={conductor.id}>
-                                                {conductor.nombre}
-                                            </option>
-                                        ))}
+
+                                        {conductores.map((conductor) => {
+                                            const ocupado = disponibilidad?.conductoresOcupados.includes(
+                                                conductor.id
+                                            ) ?? true;
+
+                                            return (
+                                                <option
+                                                    key={conductor.id}
+                                                    value={conductor.id}
+                                                    disabled={ocupado}
+                                                >
+                                                    {conductor.nombre}
+                                                    {ocupado ? " · No disponible" : ""}
+                                                </option>
+                                            );
+                                        })}
                                     </select>
+
+                                    {cargandoDisponibilidad && (
+                                        <p className="text-xs text-slate-500">
+                                            Consultando disponibilidad para la fecha seleccionada...
+                                        </p>
+                                    )}
+
+                                    {errorDisponibilidad && (
+                                        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                                            {errorDisponibilidad}
+                                        </p>
+                                    )}
+
+                                    {disponibilidad && !cargandoDisponibilidad && (
+                                        <p className="text-xs text-slate-500">
+                                            Los recursos ocupados aparecen deshabilitados. Puedes seleccionar
+                                            únicamente conductores y vehículos disponibles para esta fecha.
+                                        </p>
+                                    )}
                                 </label>
 
                                 <label className="space-y-1.5 text-sm font-medium text-slate-700">
@@ -602,17 +734,34 @@ export function RutasClient({
                                     <select
                                         name="vehiculoId"
                                         required
-                                        defaultValue=""
-                                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                                        value={vehiculoSeleccionado}
+                                        onChange={(e) => setVehiculoSeleccionado(e.target.value)}
+                                        disabled={
+                                            !disponibilidad ||
+                                            cargandoDisponibilidad ||
+                                            !!errorDisponibilidad
+                                        }
+                                        className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-slate-100"
                                     >
                                         <option value="" disabled>
                                             Seleccionar vehículo
                                         </option>
-                                        {vehiculos.map((vehiculo) => (
-                                            <option key={vehiculo.id} value={vehiculo.id}>
-                                                {vehiculo.placa} · {vehiculo.modelo}
-                                            </option>
-                                        ))}
+
+                                        {vehiculos.map((vehiculo) => {
+                                            const ocupado =
+                                                disponibilidad?.vehiculosOcupados.includes(vehiculo.id) ?? true;
+
+                                            return (
+                                                <option
+                                                    key={vehiculo.id}
+                                                    value={vehiculo.id}
+                                                    disabled={ocupado}
+                                                >
+                                                    {vehiculo.placa} · {vehiculo.modelo}
+                                                    {ocupado ? " · No disponible" : ""}
+                                                </option>
+                                            );
+                                        })}
                                     </select>
                                 </label>
                             </div>
@@ -752,7 +901,12 @@ export function RutasClient({
                                     ventasSeleccionadas.length === 0 ||
                                     ventasSeleccionadas.length > 50 ||
                                     !conductores.length ||
-                                    !vehiculos.length
+                                    !vehiculos.length ||
+                                    !conductorSeleccionado ||
+                                    !vehiculoSeleccionado ||
+                                    cargandoDisponibilidad ||
+                                    !disponibilidad ||
+                                    !!errorDisponibilidad
                                 }
                             />
                         </div>
