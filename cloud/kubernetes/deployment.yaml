@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: borsuas
-          image: drogueria-borsuas:1.1
+          image: drogueria-borsuas:1.2
           imagePullPolicy: Never
 
           ports:
