@@ -98,7 +98,6 @@ export const NAVEGACION: ItemNav[] = [
     { titulo: "Hojas de ruta", href: "/dashboard/logistica/rutas", roles: ["SUPER_ADMIN", "ADMIN", "ALMACEN", "CONDUCTOR"], icono: "route", grupo: "logistica" },
     { titulo: "Vehículos", href: "/dashboard/logistica/vehiculos", roles: ["SUPER_ADMIN", "ADMIN"], icono: "car", grupo: "logistica" },
     { titulo: "Gastos", href: "/dashboard/gastos", roles: ["SUPER_ADMIN", "ADMIN"], icono: "receipt", grupo: "administracion" },
-    { titulo: "Alertas", href: "/dashboard/alertas", roles: ["SUPER_ADMIN", "ADMIN"], icono: "bell-ring", grupo: "administracion" },
     { titulo: "Reportes y BI", href: "/dashboard/reportes", roles: ["SUPER_ADMIN", "ADMIN"], icono: "chart", grupo: "administracion" },
     { titulo: "Historial y trazabilidad", href: "/dashboard/trazabilidad", roles: ["SUPER_ADMIN", "ADMIN"], icono: "history", grupo: "administracion" },
     { titulo: "Configuración", href: "/dashboard/configuracion", roles: ["SUPER_ADMIN", "ADMIN"], icono: "settings", grupo: "administracion" },

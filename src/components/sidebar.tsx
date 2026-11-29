@@ -49,7 +49,7 @@ const SECCIONES = [
     ],
   },
   { id: "logistica", titulo: "Logística", rutas: ["/dashboard/logistica/despachos", "/dashboard/logistica/rutas", "/dashboard/logistica/vehiculos"] },
-  { id: "gestion", titulo: "Gestión y análisis", rutas: ["/dashboard/gastos", "/dashboard/alertas", "/dashboard/reportes", "/dashboard/trazabilidad", "/dashboard/configuracion"] },
+  { id: "gestion", titulo: "Gestión y análisis", rutas: ["/dashboard/gastos", "/dashboard/reportes", "/dashboard/trazabilidad", "/dashboard/configuracion"] },
   { id: "administracion", titulo: "Administración", rutas: ["/dashboard/usuarios"] },
 ] as const;
 

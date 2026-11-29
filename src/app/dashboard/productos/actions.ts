@@ -5,6 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
 import { productoSchema } from "@/lib/validaciones/producto";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 
 export type EstadoForm =
     | {
@@ -42,19 +43,23 @@ export async function crearProducto(
     }
 
     try {
-        await prisma.producto.create({
-            data: {
-                codigo: parsed.data.codigo,
-                nombre: parsed.data.nombre,
-                descripcion: parsed.data.descripcion,
-                categoriaId: parsed.data.categoriaId,
-                unidadMedida: parsed.data.unidadMedida,
-                moneda: parsed.data.moneda,
-                precioCompra: new Prisma.Decimal(parsed.data.precioCompra),
-                precioVenta: new Prisma.Decimal(parsed.data.precioVenta),
-                stockMinimo: parsed.data.stockMinimo,
-                estado: true, // Siempre activo al crear
-            },
+        await prisma.$transaction(async (tx) => {
+            const producto = await tx.producto.create({
+                data: {
+                    codigo: parsed.data.codigo,
+                    nombre: parsed.data.nombre,
+                    descripcion: parsed.data.descripcion,
+                    categoriaId: parsed.data.categoriaId,
+                    unidadMedida: parsed.data.unidadMedida,
+                    moneda: parsed.data.moneda,
+                    precioCompra: new Prisma.Decimal(parsed.data.precioCompra),
+                    precioVenta: new Prisma.Decimal(parsed.data.precioVenta),
+                    stockMinimo: parsed.data.stockMinimo,
+                    estado: true, // Siempre activo al crear
+                },
+                select: { id: true },
+            });
+            await sincronizarAlertasStockMinimo(tx, [producto.id]);
         });
 
         revalidatePath("/dashboard/productos");
@@ -88,19 +93,22 @@ export async function actualizarProducto(
     }
 
     try {
-        await prisma.producto.update({
-            where: { id },
-            data: {
-                // No actualizamos el código SKU por seguridad e integridad de lotes
-                nombre: parsed.data.nombre,
-                descripcion: parsed.data.descripcion,
-                categoriaId: parsed.data.categoriaId,
-                unidadMedida: parsed.data.unidadMedida,
-                moneda: parsed.data.moneda,
-                precioCompra: new Prisma.Decimal(parsed.data.precioCompra),
-                precioVenta: new Prisma.Decimal(parsed.data.precioVenta),
-                stockMinimo: parsed.data.stockMinimo,
-            },
+        await prisma.$transaction(async (tx) => {
+            await tx.producto.update({
+                where: { id },
+                data: {
+                    // No actualizamos el código SKU por seguridad e integridad de lotes
+                    nombre: parsed.data.nombre,
+                    descripcion: parsed.data.descripcion,
+                    categoriaId: parsed.data.categoriaId,
+                    unidadMedida: parsed.data.unidadMedida,
+                    moneda: parsed.data.moneda,
+                    precioCompra: new Prisma.Decimal(parsed.data.precioCompra),
+                    precioVenta: new Prisma.Decimal(parsed.data.precioVenta),
+                    stockMinimo: parsed.data.stockMinimo,
+                },
+            });
+            await sincronizarAlertasStockMinimo(tx, [id]);
         });
 
         revalidatePath("/dashboard/productos");
@@ -113,9 +121,12 @@ export async function actualizarProducto(
 export async function cambiarEstadoProducto(id: number, nuevoEstado: boolean) {
     await exigirRol(["SUPER_ADMIN", "ADMIN", "COMPRAS"]);
     try {
-        await prisma.producto.update({
-            where: { id },
-            data: { estado: nuevoEstado },
+        await prisma.$transaction(async (tx) => {
+            await tx.producto.update({
+                where: { id },
+                data: { estado: nuevoEstado },
+            });
+            await sincronizarAlertasStockMinimo(tx, [id]);
         });
         revalidatePath("/dashboard/productos");
         return { ok: true };

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { exigirRol } from "@/lib/guard";
 import { prisma } from "@/lib/prisma";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 
 const ROLES_GESTION_CALIDAD = [
     "SUPER_ADMIN",
@@ -214,6 +215,7 @@ export async function cambiarEstadoCalidadLote(
                         motivo,
                     },
                 });
+                await sincronizarAlertasStockMinimo(tx, [lote.productoId]);
             },
             {
                 isolationLevel:

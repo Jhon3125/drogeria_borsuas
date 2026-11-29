@@ -19,7 +19,9 @@ function obtenerHoyPeru(): string {
   ].join("-");
 }
 
-export async function consultarInventarioRespaldado() {
+export async function consultarInventarioRespaldado(
+  opciones: { incluirSinLotes?: boolean } = {}
+) {
   const hoyISO = obtenerHoyPeru();
 
   // 1. Consultar productos, lotes y recepciones.
@@ -166,6 +168,10 @@ export async function consultarInventarioRespaldado() {
   });
 
   // 6. Conservar únicamente productos con lotes respaldados.
+  if (opciones.incluirSinLotes) {
+    return inventario;
+  }
+
   return inventario.filter(
     (producto) => producto.lotes.length > 0
   );

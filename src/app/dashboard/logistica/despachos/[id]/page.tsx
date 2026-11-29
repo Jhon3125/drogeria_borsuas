@@ -162,6 +162,7 @@ export default async function DespachoDetallePage({
             <DespachoDetalleClient
                 despacho={datos}
                 esConductor={usuario.rol === "CONDUCTOR"}
+                esAlmacen={["ALMACEN", "ADMIN", "SUPER_ADMIN"].includes(usuario.rol)}
                 puedeGestionarDevolucion={["SUPER_ADMIN", "ADMIN", "ALMACEN"].includes(
                     usuario.rol
                 )}
