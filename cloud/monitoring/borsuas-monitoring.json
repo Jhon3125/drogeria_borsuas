@@ -33,8 +33,8 @@
                                                   "kind":  "Panel",
                                                   "spec":  {
                                                                "id":  1,
-                                                               "title":  "RÃ©plicas disponibles",
-                                                               "description":  "RÃ©plicas disponibles del deployment.",
+                                                               "title":  "Réplicas disponibles",
+                                                               "description":  "Réplicas disponibles del deployment.",
                                                                "links":  [
 
                                                                          ],
@@ -132,8 +132,8 @@
                                                    "kind":  "Panel",
                                                    "spec":  {
                                                                 "id":  10,
-                                                                "title":  "Historial de escalabilidad automÃ¡tica HPA",
-                                                                "description":  "EvoluciÃ³n de las rÃ©plicas actuales y deseadas segÃºn la demanda del ERP.",
+                                                                "title":  "Historial de escalabilidad automática HPA",
+                                                                "description":  "Evolución de las réplicas actuales y deseadas según la demanda del ERP.",
                                                                 "links":  [
 
                                                                           ],
@@ -280,8 +280,8 @@
                                                    "kind":  "Panel",
                                                    "spec":  {
                                                                 "id":  11,
-                                                                "title":  "UtilizaciÃ³n de CPU frente al objetivo HPA",
-                                                                "description":  "\tComparaciÃ³n del consumo de CPU respecto al umbral de escalabilidad automÃ¡tica del ERP.",
+                                                                "title":  "Utilización de CPU frente al objetivo HPA",
+                                                                "description":  "\tComparación del consumo de CPU respecto al umbral de escalabilidad automática del ERP.",
                                                                 "links":  [
 
                                                                           ],
@@ -430,8 +430,8 @@
                                                    "kind":  "Panel",
                                                    "spec":  {
                                                                 "id":  13,
-                                                                "title":  "UtilizaciÃ³n de recursos del nodo",
-                                                                "description":  "Porcentaje promedio de CPU utilizado por el nodo Kubernetes durante los Ãºltimos cinco minutos.",
+                                                                "title":  "Utilización de recursos del nodo",
+                                                                "description":  "Porcentaje promedio de CPU utilizado por el nodo Kubernetes durante los últimos cinco minutos.",
                                                                 "links":  [
 
                                                                           ],
@@ -589,7 +589,7 @@
                                                   "kind":  "Panel",
                                                   "spec":  {
                                                                "id":  2,
-                                                               "title":  "RÃ©plicas deseadas",
+                                                               "title":  "Réplicas deseadas",
                                                                "description":  "",
                                                                "links":  [
 
@@ -680,8 +680,8 @@
                                                   "kind":  "Panel",
                                                   "spec":  {
                                                                "id":  3,
-                                                               "title":  "RÃ©plicas disponibles (%)",
-                                                               "description":  "ProporciÃ³n actual de rÃ©plicas disponibles; no equivale al SLA ni a disponibilidad HTTP histÃ³rica.",
+                                                               "title":  "Réplicas disponibles (%)",
+                                                               "description":  "Proporción actual de réplicas disponibles; no equivale al SLA ni a disponibilidad HTTP histórica.",
                                                                "links":  [
 
                                                                          ],
@@ -880,8 +880,8 @@
                                                   "kind":  "Panel",
                                                   "spec":  {
                                                                "id":  5,
-                                                               "title":  "CPU por pod (% de un nÃºcleo)",
-                                                               "description":  "Promedio mÃ³vil de 5 minutos; 100% equivale a un nÃºcleo.",
+                                                               "title":  "CPU por pod (% de un núcleo)",
+                                                               "description":  "Promedio móvil de 5 minutos; 100% equivale a un núcleo.",
                                                                "links":  [
 
                                                                          ],
@@ -1126,8 +1126,8 @@
                                                   "kind":  "Panel",
                                                   "spec":  {
                                                                "id":  7,
-                                                               "title":  "Historial de rÃ©plicas disponibles",
-                                                               "description":  "EvoluciÃ³n de rÃ©plicas disponibles.",
+                                                               "title":  "Historial de réplicas disponibles",
+                                                               "description":  "Evolución de réplicas disponibles.",
                                                                "links":  [
 
                                                                          ],
@@ -1372,8 +1372,8 @@
                                                   "kind":  "Panel",
                                                   "spec":  {
                                                                "id":  9,
-                                                               "title":  "LÃ­mites de escalabilidad HPA",
-                                                               "description":  "Cantidad mÃ­nima y mÃ¡xima de rÃ©plicas permitidas por la polÃ­tica de escalabilidad automÃ¡tica del ERP Borsuas.",
+                                                               "title":  "Límites de escalabilidad HPA",
+                                                               "description":  "Cantidad mínima y máxima de réplicas permitidas por la política de escalabilidad automática del ERP Borsuas.",
                                                                "links":  [
 
                                                                          ],
@@ -1396,7 +1396,7 @@
                                                                                                                                                      "exemplar":  false,
                                                                                                                                                      "expr":  "kube_horizontalpodautoscaler_spec_min_replicas{namespace=\"borsuas\",horizontalpodautoscaler=\"borsuas-hpa\"}",
                                                                                                                                                      "instant":  true,
-                                                                                                                                                     "legendFormat":  "MÃ­nimo",
+                                                                                                                                                     "legendFormat":  "Mínimo",
                                                                                                                                                      "range":  false
                                                                                                                                                  }
                                                                                                                                     },
@@ -1419,7 +1419,7 @@
                                                                                                                                                      "exemplar":  false,
                                                                                                                                                      "expr":  "kube_horizontalpodautoscaler_spec_max_replicas{namespace=\"borsuas\",horizontalpodautoscaler=\"borsuas-hpa\"}",
                                                                                                                                                      "instant":  true,
-                                                                                                                                                     "legendFormat":  "MÃ¡ximo",
+                                                                                                                                                     "legendFormat":  "Máximo",
                                                                                                                                                      "range":  false
                                                                                                                                                  }
                                                                                                                                     },
@@ -1680,7 +1680,7 @@
                                       "hideTimepicker":  false,
                                       "fiscalYearStartMonth":  0
                                   },
-                 "title":  "DroguerÃ­a Borsuas | Monitoreo Cloud",
+                 "title":  "Droguería Borsuas | Monitoreo Cloud",
                  "variables":  [
 
                                ],
