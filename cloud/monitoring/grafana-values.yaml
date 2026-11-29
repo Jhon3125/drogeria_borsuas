@@ -16,3 +16,47 @@ resources:
   requests:
     cpu: 100m
     memory: 128Mi
+
+grafana.ini:
+  dashboards:
+    min_refresh_interval: 30s
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    prune: false
+
+    datasources:
+      - name: prometheus
+        type: prometheus
+        uid: fg5sd7nx560aof
+        access: proxy
+        url: http://prometheus-server.monitoring.svc.cluster.local
+        isDefault: true
+        editable: true
+
+      - name: loki
+        type: loki
+        uid: fg5skfyvbez28c
+        access: proxy
+        url: http://loki.monitoring.svc.cluster.local:3100
+        isDefault: false
+        editable: true
+
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: default
+        orgId: 1
+        folder: ""
+        type: file
+        disableDeletion: true
+        editable: true
+        allowUiUpdates: true
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/default
+
+dashboardsConfigMaps:
+  default: borsuas-grafana-dashboard
