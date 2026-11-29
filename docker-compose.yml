@@ -4,12 +4,12 @@
       context: .
       dockerfile: Dockerfile.prod
 
-    image: drogueria-borsuas:1.2
+    image: drogueria-borsuas:1.3
 
     container_name: borsuas-app
 
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
 
     env_file:
       - .env.local
