@@ -5,6 +5,16 @@ import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
 import DespachoDetalleClient from "./despacho-detalle-client";
 
+const formatoFechaCalendario = new Intl.DateTimeFormat("es-PE", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+});
+const formatoFechaHoraPeru = new Intl.DateTimeFormat("es-PE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "America/Lima",
+});
+
 export default async function DespachoDetallePage({
     params,
 }: {
@@ -84,13 +94,23 @@ export default async function DespachoDetallePage({
         ventaId: despacho.ventaId,
         estado: despacho.estado,
         fechaCreacion: despacho.fechaCreacion.toISOString(),
+        fechaCreacionTexto: formatoFechaHoraPeru.format(despacho.fechaCreacion),
         fechaActualizacion: despacho.fechaActualizacion.toISOString(),
         salidaInventarioEn: despacho.salidaInventarioEn?.toISOString() ?? null,
+        salidaInventarioTexto: despacho.salidaInventarioEn
+            ? formatoFechaHoraPeru.format(despacho.salidaInventarioEn)
+            : null,
         entregadoEn: despacho.entregadoEn?.toISOString() ?? null,
+        entregadoEnTexto: despacho.entregadoEn
+            ? formatoFechaHoraPeru.format(despacho.entregadoEn)
+            : null,
         receptor: despacho.receptor,
         observacion: despacho.observacion,
         devolucionInventarioEn:
             despacho.devolucionInventarioEn?.toISOString() ?? null,
+        devolucionInventarioTexto: despacho.devolucionInventarioEn
+            ? formatoFechaHoraPeru.format(despacho.devolucionInventarioEn)
+            : null,
         devolucionMotivo: despacho.devolucionMotivo,
 
         gestionCompleta:
@@ -109,6 +129,7 @@ export default async function DespachoDetallePage({
             ? {
                 id: despacho.hojaRuta.id,
                 fecha: despacho.hojaRuta.fecha.toISOString(),
+                fechaTexto: formatoFechaCalendario.format(despacho.hojaRuta.fecha),
                 conductor: despacho.hojaRuta.conductor.nombre,
                 vehiculo: despacho.hojaRuta.vehiculo.placa,
                 modeloVehiculo: despacho.hojaRuta.vehiculo.modelo,
@@ -126,6 +147,7 @@ export default async function DespachoDetallePage({
                 numero: asignacion.lote.numeroLote,
                 cantidad: asignacion.cantidad,
                 vencimiento: asignacion.lote.fechaVencimiento.toISOString(),
+                vencimientoTexto: formatoFechaCalendario.format(asignacion.lote.fechaVencimiento),
                 calidad: asignacion.lote.estadoCalidad,
             })),
         })),
@@ -144,6 +166,7 @@ export default async function DespachoDetallePage({
             estadoNuevo: evento.estadoNuevo,
             observacion: evento.observacion,
             fecha: evento.fecha.toISOString(),
+            fechaTexto: formatoFechaHoraPeru.format(evento.fecha),
             usuario: evento.usuario.nombre,
         })),
     };

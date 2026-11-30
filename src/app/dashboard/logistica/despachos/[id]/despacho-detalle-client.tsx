@@ -41,12 +41,16 @@ type Despacho = {
     ventaId: number;
     estado: Estado;
     fechaCreacion: string;
+    fechaCreacionTexto: string;
     fechaActualizacion: string;
     salidaInventarioEn: string | null;
+    salidaInventarioTexto: string | null;
     entregadoEn: string | null;
+    entregadoEnTexto: string | null;
     receptor: string | null;
     observacion: string | null;
     devolucionInventarioEn: string | null;
+    devolucionInventarioTexto: string | null;
     devolucionMotivo: string | null;
     gestionCompleta: boolean;
     importeTotal: number;
@@ -59,6 +63,7 @@ type Despacho = {
     ruta: {
         id: number;
         fecha: string;
+        fechaTexto: string;
         conductor: string;
         vehiculo: string;
         modeloVehiculo: string;
@@ -74,6 +79,7 @@ type Despacho = {
             numero: string;
             cantidad: number;
             vencimiento: string;
+            vencimientoTexto: string;
             calidad: string;
         }[];
     }[];
@@ -88,6 +94,7 @@ type Despacho = {
         estadoNuevo: string;
         observacion: string | null;
         fecha: string;
+        fechaTexto: string;
         usuario: string;
     }[];
 };
@@ -118,23 +125,6 @@ const estados: Record<Estado, { texto: string; clase: string }> = {
         clase: "bg-red-50 text-red-700 ring-red-200",
     },
 };
-
-function fecha(valor: string | null) {
-    if (!valor) return "—";
-    return new Date(valor).toLocaleDateString("es-PE", {
-        dateStyle: "medium",
-        timeZone: "America/Lima",
-    });
-}
-
-function fechaHora(valor: string | null) {
-    if (!valor) return "Pendiente";
-    return new Date(valor).toLocaleString("es-PE", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "America/Lima",
-    });
-}
 
 function dinero(valor: number, moneda: string) {
     try {
@@ -346,12 +336,12 @@ export default function DespachoDetalleClient({
                 <Dato
                     icono={<Clock3 className="h-5 w-5" />}
                     titulo="Creado"
-                    valor={fechaHora(despacho.fechaCreacion)}
+                    valor={despacho.fechaCreacionTexto}
                 />
                 <Dato
                     icono={<CheckCircle2 className="h-5 w-5" />}
                     titulo="Salida de inventario"
-                    valor={fechaHora(despacho.salidaInventarioEn)}
+                    valor={despacho.salidaInventarioTexto || "Pendiente"}
                 />
                 <Dato
                     icono={<UserRound className="h-5 w-5" />}
@@ -456,7 +446,7 @@ export default function DespachoDetalleClient({
                                 <Dato
                                     icono={<CalendarDays className="h-5 w-5" />}
                                     titulo="Hoja de ruta"
-                                    valor={`Ruta #${despacho.ruta.id} · ${fecha(despacho.ruta.fecha)}`}
+                                    valor={`Ruta #${despacho.ruta.id} · ${despacho.ruta.fechaTexto}`}
                                 />
                                 <Dato
                                     icono={<UserRound className="h-5 w-5" />}
@@ -534,7 +524,7 @@ export default function DespachoDetalleClient({
                                                 <div>
                                                     <p className="text-slate-500">Vencimiento</p>
                                                     <p className="mt-1 font-semibold text-slate-800">
-                                                        {fecha(lote.vencimiento)}
+                                                        {lote.vencimientoTexto}
                                                     </p>
                                                 </div>
                                                 <div className="sm:col-span-3">
@@ -558,7 +548,7 @@ export default function DespachoDetalleClient({
                             <Dato
                                 icono={<Clock3 className="h-5 w-5" />}
                                 titulo="Fecha de entrega"
-                                valor={fechaHora(despacho.entregadoEn)}
+                                valor={despacho.entregadoEnTexto || "Pendiente"}
                             />
                             <Dato
                                 icono={<UserRound className="h-5 w-5" />}
@@ -577,7 +567,7 @@ export default function DespachoDetalleClient({
                                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
                                     <p className="font-semibold">Devolución confirmada</p>
                                     <p className="mt-1">
-                                        {fechaHora(despacho.devolucionInventarioEn)}
+                                        {despacho.devolucionInventarioTexto || "Pendiente"}
                                     </p>
                                     {despacho.devolucionMotivo && (
                                         <p className="mt-2">{despacho.devolucionMotivo}</p>
@@ -613,7 +603,7 @@ export default function DespachoDetalleClient({
                                                 tipo: "page",
                                             })
                                         }
-                                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700"
+                                        className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         <FileText className="h-4 w-4" />
                                         Ver comprobante
@@ -642,7 +632,7 @@ export default function DespachoDetalleClient({
                                         {evento.estadoNuevo.replaceAll("_", " ")}
                                     </p>
                                     <p className="mt-1 text-xs text-slate-500">
-                                        {fechaHora(evento.fecha)} · {evento.usuario}
+                                        {evento.fechaTexto} · {evento.usuario}
                                     </p>
                                     {evento.observacion && (
                                         <p className="mt-2 text-sm text-slate-600">

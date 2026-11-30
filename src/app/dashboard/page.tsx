@@ -1,9 +1,11 @@
 import Link from "next/link";
 import {
-  ArrowRight, CheckCircle2, ClipboardList, CreditCard, FileText,
-  LayoutDashboard, Package, ShieldCheck, ShoppingCart, Tags, Users,
-  Wallet, AlertTriangle, Truck, Route, CarFront, Receipt, BellRing,
-  ChartNoAxesCombined, History, Settings, type LucideIcon,
+  ArrowRight, Building2, Boxes, CarFront, ChartPie, CheckCircle2,
+  ClipboardList, CreditCard, FileCheck, FileText, History, LayoutDashboard,
+  Package, PackageSearch, Receipt, ReceiptText, Route, Scale, Settings,
+  ShieldCheck, ShoppingBasket, ShoppingCart, Tags, Target, Truck,
+  UserRoundCog, Users, UsersRound, Wallet, WalletCards, AlertTriangle,
+  type LucideIcon,
 } from "lucide-react";
 import { usuarioVigente } from "@/lib/guard";
 import { prisma } from "@/lib/prisma";
@@ -13,12 +15,29 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { GraficoVentas, GraficoCotizaciones } from "@/components/dashboard/grafico-ventas";
 
 const ICONOS: Record<IconoNav, LucideIcon> = {
-  truck: Truck, route: Route, car: CarFront, receipt: Receipt,
-  "bell-ring": BellRing, chart: ChartNoAxesCombined, history: History, settings: Settings,
-  dashboard: LayoutDashboard, users: Users, package: Package, tags: Tags,
-  boxes: Package, building: Package, "shopping-cart": ShoppingCart,
-  "package-search": Package, "users-round": Users, "file-text": FileText,
-  wallet: Wallet, "clipboard-check": ClipboardList, columns: ClipboardList,
+  "layout-dashboard": LayoutDashboard,
+  "users-round": UsersRound,
+  target: Target,
+  "file-text": FileText,
+  "shopping-cart": ShoppingCart,
+  package: Package,
+  tags: Tags,
+  boxes: Boxes,
+  "building-2": Building2,
+  "shopping-basket": ShoppingBasket,
+  "package-search": PackageSearch,
+  truck: Truck,
+  route: Route,
+  "car-front": CarFront,
+  "wallet-cards": WalletCards,
+  "receipt-text": ReceiptText,
+  "file-check": FileCheck,
+  receipt: Receipt,
+  scale: Scale,
+  "chart-pie": ChartPie,
+  history: History,
+  settings: Settings,
+  "user-round-cog": UserRoundCog,
 };
 const DESCRIPCIONES: Record<string, string> = {
   "/dashboard/clientes": "Fichas y seguimiento de clientes.",
