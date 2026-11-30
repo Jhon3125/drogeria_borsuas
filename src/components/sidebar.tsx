@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType } from "react";
 import {
   BellRing, Boxes, Building2, CalendarClock, CarFront, ChartNoAxesCombined,
-  ChevronDown, ChevronRight, ClipboardCheck, Columns3, CreditCard, FileText,
+  ChartPie, ChevronDown, ChevronRight, CreditCard, FileCheck, FileText,
   History, LayoutDashboard, LockKeyhole, Package, PackageSearch, Pill,
-  Receipt, Route, Settings, ShoppingCart, Sparkles, Tags, Truck, Users,
-  UsersRound, Wallet,
+  Receipt, ReceiptText, Route, Scale, Settings, ShoppingBasket, ShoppingCart,
+  Sparkles, Tags, Target, Truck, UserRoundCog, UsersRound, Wallet, WalletCards,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { IconoNav, ItemNav, IconoFuturo, ItemNavFuturo } from "@/lib/navegacion";
@@ -17,14 +17,29 @@ type Props = { items: ItemNav[]; futuros: ItemNavFuturo[] };
 type IconType = ComponentType<{ className?: string }>;
 
 const ICONOS: Record<IconoNav, IconType> = {
-  truck: Truck, route: Route, car: CarFront, receipt: Receipt,
-  "bell-ring": BellRing, chart: ChartNoAxesCombined, history: History,
+  "layout-dashboard": LayoutDashboard,
+  "users-round": UsersRound,
+  target: Target,
+  "file-text": FileText,
+  "shopping-cart": ShoppingCart,
+  package: Package,
+  tags: Tags,
+  boxes: Boxes,
+  "building-2": Building2,
+  "shopping-basket": ShoppingBasket,
+  "package-search": PackageSearch,
+  truck: Truck,
+  route: Route,
+  "car-front": CarFront,
+  "wallet-cards": WalletCards,
+  "receipt-text": ReceiptText,
+  "file-check": FileCheck,
+  receipt: Receipt,
+  scale: Scale,
+  "chart-pie": ChartPie,
+  history: History,
   settings: Settings,
-  dashboard: LayoutDashboard, users: Users, package: Package, tags: Tags,
-  boxes: Boxes, building: Building2, "shopping-cart": ShoppingCart,
-  "package-search": PackageSearch, "users-round": UsersRound,
-  "file-text": FileText, wallet: Wallet, "clipboard-check": ClipboardCheck,
-  columns: Columns3,
+  "user-round-cog": UserRoundCog,
 };
 const FUTUROS: Record<IconoFuturo, IconType> = {
   truck: Truck, "shopping-cart": ShoppingCart, building: Building2,
@@ -36,21 +51,23 @@ const FUTUROS: Record<IconoFuturo, IconType> = {
 };
 
 const SECCIONES = [
+  { id: "inicio", titulo: "Inicio", rutas: ["/dashboard"] },
   { id: "comercial", titulo: "Comercial y ventas", rutas: ["/dashboard/clientes", "/dashboard/ventas/crm", "/dashboard/cotizaciones", "/dashboard/ventas"] },
   { id: "inventario", titulo: "Inventario y compras", rutas: ["/dashboard/productos", "/dashboard/categorias", "/dashboard/inventario", "/dashboard/proveedores", "/dashboard/compras", "/dashboard/lotes"] },
+  { id: "logistica", titulo: "Logística", rutas: ["/dashboard/logistica/despachos", "/dashboard/logistica/rutas", "/dashboard/logistica/vehiculos"] },
   {
     id: "finanzas",
     titulo: "Finanzas",
     rutas: [
-      "/dashboard/cuentas-por-cobrar",
       "/dashboard/caja",
+      "/dashboard/cuentas-por-cobrar",
       "/dashboard/ordenes-pago",
+      "/dashboard/gastos",
       "/dashboard/ordenes-pago/conciliacion",
     ],
   },
-  { id: "logistica", titulo: "Logística", rutas: ["/dashboard/logistica/despachos", "/dashboard/logistica/rutas", "/dashboard/logistica/vehiculos"] },
-  { id: "gestion", titulo: "Gestión y análisis", rutas: ["/dashboard/gastos", "/dashboard/reportes", "/dashboard/trazabilidad", "/dashboard/configuracion"] },
-  { id: "administracion", titulo: "Administración", rutas: ["/dashboard/usuarios"] },
+  { id: "gestion", titulo: "Gestión y análisis", rutas: ["/dashboard/reportes", "/dashboard/trazabilidad"] },
+  { id: "administracion", titulo: "Administración", rutas: ["/dashboard/configuracion", "/dashboard/usuarios"] },
 ] as const;
 
 function rutaActiva(path: string, href: string) {
@@ -59,7 +76,7 @@ function rutaActiva(path: string, href: string) {
 
 export function Sidebar({ items, futuros }: Props) {
   const pathname = usePathname();
-  const [abiertas, setAbiertas] = useState<string[]>(["comercial", "inventario", "finanzas", "logistica", "gestion", "administracion"]);
+  const [abiertas, setAbiertas] = useState<string[]>(["inicio", "comercial", "inventario", "logistica", "finanzas", "gestion", "administracion"]);
   const [mostrarFuturos, setMostrarFuturos] = useState(false);
   const [cargado, setCargado] = useState(false);
 
@@ -90,7 +107,6 @@ export function Sidebar({ items, futuros }: Props) {
   }
 
   const itemPorRuta = new Map(items.map((item) => [item.href, item]));
-  const dashboard = itemPorRuta.get("/dashboard");
 
   function renderItem(item: ItemNav) {
     const Icon = ICONOS[item.icono] ?? FileText;
@@ -134,7 +150,6 @@ export function Sidebar({ items, futuros }: Props) {
         </div>
       </div>
       <nav aria-label="Navegación principal" className="borsuas-sidebar-scroll min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-5">
-        {dashboard && <div className="pb-2">{renderItem(dashboard)}</div>}
         {SECCIONES.map((seccion) => {
           const disponibles = seccion.rutas.map((ruta) => itemPorRuta.get(ruta)).filter((i): i is ItemNav => Boolean(i));
           if (!disponibles.length) return null;
