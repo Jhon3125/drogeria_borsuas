@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/sidebar";
 import { Topbar } from "@/components/topbar";
 import { NAVEGACION, NAVEGACION_FUTURA } from "@/lib/navegacion";
 import { LogoutButton } from "@/components/logout-button";
+import { ChatFlotanteGlobal } from "@/components/ia/chat-flotante-global";
 
 export default async function DashboardLayout({
     children,
@@ -127,6 +128,8 @@ export default async function DashboardLayout({
                     {children}
                 </main>
             </div>
+
+            {(rol === "ADMIN" || rol === "SUPER_ADMIN") && <ChatFlotanteGlobal />}
         </div>
     );
 }

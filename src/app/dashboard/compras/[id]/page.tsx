@@ -1,5 +1,6 @@
 
 import Link from "next/link";
+import { PrevisualizarPdf } from "@/components/documentos/previsualizar-pdf";
 import { notFound } from "next/navigation";
 import { RecepcionDialog } from "../recepcion-dialog";
 import { ROLES_RECEPCION } from "@/lib/compras-roles";
@@ -330,7 +331,13 @@ export default async function OrdenCompraDetallePage({
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <PrevisualizarPdf
+                            titulo={`Orden de Compra OC-${String(compra.id).padStart(4, "0")}`}
+                            src={`/dashboard/compras/${compra.id}/pdf`}
+                            nombreArchivo={`OrdenCompra-${String(compra.id).padStart(5, "0")}.pdf`}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#123E70] hover:bg-slate-50"
+                        />
                         <Link
                             href={`/dashboard/compras/${compra.id}/pdf`}
                             className="inline-flex items-center gap-2 rounded-lg bg-[#123E70] px-4 py-2 text-sm font-semibold text-white hover:bg-[#087EBD]"
