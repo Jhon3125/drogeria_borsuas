@@ -4,6 +4,7 @@ import type { MetodoPago } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
 import { calcularGasto } from "@/lib/gastos/calculos";
+import { PrevisualizarPdf } from "@/components/documentos/previsualizar-pdf";
 import { ArrowDownRight, BarChart3, CalendarDays, CreditCard, Download, FileText, FileSpreadsheet, PackageCheck, ReceiptText, ShoppingCart, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -176,6 +177,7 @@ export default async function ReportesPage({ searchParams }: Props) {
    <div className="flex flex-wrap gap-2">
     <Link href={`/dashboard/reportes/exportar?mes=${mes}&formato=xlsx`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[#123E70] hover:bg-slate-50"><FileSpreadsheet className="h-4 w-4"/> Descargar Excel (.xlsx)</Link>
     <Link href={`/dashboard/reportes/exportar?mes=${mes}&formato=csv`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[#123E70] hover:bg-slate-50"><Download className="h-4 w-4"/> Descargar CSV</Link>
+    <PrevisualizarPdf titulo={`Reporte Borsuas · ${mes}`} src={`/dashboard/reportes/exportar?mes=${mes}&formato=pdf`} nombreArchivo={`BORSUAS-reporte-${mes}.pdf`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-[#123E70] hover:bg-slate-50" />
     <Link href={`/dashboard/reportes/exportar?mes=${mes}&formato=pdf`} className="inline-flex items-center gap-2 rounded-lg bg-[#123E70] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#087EBD]"><FileText className="h-4 w-4"/> Descargar PDF</Link>
    </div>
   </header>

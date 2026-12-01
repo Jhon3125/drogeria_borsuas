@@ -38,6 +38,7 @@ const ICONOS: Record<IconoNav, IconType> = {
   scale: Scale,
   "chart-pie": ChartPie,
   history: History,
+  sparkles: Sparkles,
   settings: Settings,
   "user-round-cog": UserRoundCog,
 };
@@ -66,7 +67,7 @@ const SECCIONES = [
       "/dashboard/ordenes-pago/conciliacion",
     ],
   },
-  { id: "gestion", titulo: "Gestión y análisis", rutas: ["/dashboard/reportes", "/dashboard/trazabilidad"] },
+  { id: "gestion", titulo: "Gestión y análisis", rutas: ["/dashboard/reportes", "/dashboard/trazabilidad", "/dashboard/asistente"] },
   { id: "administracion", titulo: "Administración", rutas: ["/dashboard/configuracion", "/dashboard/usuarios"] },
 ] as const;
 

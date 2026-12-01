@@ -21,6 +21,7 @@ export type IconoNav =
     | "route"
     | "car-front"
     | "chart-pie"
+    | "sparkles"
     | "history"
     | "settings"
     | "user-round-cog";
@@ -66,6 +67,7 @@ export const NAVEGACION: ItemNav[] = [
     { titulo: "Conciliación financiera", href: "/dashboard/ordenes-pago/conciliacion", roles: ["SUPER_ADMIN", "ADMIN", "COMPRAS"], icono: "scale", grupo: "finanzas" },
     { titulo: "Reportes y BI", href: "/dashboard/reportes", roles: ["SUPER_ADMIN", "ADMIN"], icono: "chart-pie", grupo: "gestion" },
     { titulo: "Historial y trazabilidad", href: "/dashboard/trazabilidad", roles: ["SUPER_ADMIN", "ADMIN"], icono: "history", grupo: "gestion" },
+    { titulo: "Asistente IA", href: "/dashboard/asistente", roles: ["SUPER_ADMIN", "ADMIN"], icono: "sparkles", grupo: "gestion" },
     { titulo: "Configuración", href: "/dashboard/configuracion", roles: ["SUPER_ADMIN", "ADMIN"], icono: "settings", grupo: "administracion" },
     { titulo: "Usuarios", href: "/dashboard/usuarios", roles: ["SUPER_ADMIN"], icono: "user-round-cog", grupo: "administracion" },
 ];

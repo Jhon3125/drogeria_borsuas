@@ -168,18 +168,18 @@ export default function NotificacionesMenu() {
                         onClick={() => setAbierto(false)}
                     />
 
-                    <div className="absolute right-0 top-12 z-50 w-[min(380px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
-                        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-                            <div>
+                    <div className="fixed left-3 right-3 top-[calc(env(safe-area-inset-top)_+_4rem)] z-50 max-h-[calc(100dvh_-_env(safe-area-inset-top)_-_5rem)] w-auto overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-12 sm:max-h-none sm:w-[min(380px,calc(100vw_-_24px))]">
+                        <div className="flex min-w-0 items-center justify-between gap-2 border-b border-slate-100 px-3 py-3 sm:px-4">
+                            <div className="min-w-0">
                                 <h3 className="text-sm font-bold text-slate-900">
                                     Notificaciones
                                 </h3>
-                                <p className="text-xs text-slate-500">
+                                <p className="truncate text-xs text-slate-500">
                                     {noLeidas} pendiente(s) de lectura
                                 </p>
                             </div>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1">
                                 {noLeidas > 0 && (
                                     <button
                                         type="button"
@@ -209,7 +209,7 @@ export default function NotificacionesMenu() {
                             </div>
                         )}
 
-                        <div className="max-h-[420px] overflow-y-auto">
+                        <div className="max-h-[min(420px,calc(100dvh_-_env(safe-area-inset-top)_-_15rem))] overflow-y-auto sm:max-h-[420px]">
                             {cargando ? (
                                 <div className="px-4 py-10 text-center text-sm text-slate-500">
                                     Cargando notificaciones...
@@ -240,7 +240,7 @@ export default function NotificacionesMenu() {
 
                                             <div className="min-w-0 flex-1">
                                                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                                                    <span className="text-xs font-semibold text-slate-500">
+                                                    <span className="break-words text-xs font-semibold text-slate-500">
                                                         {CATEGORIAS[notificacion.categoria] ??
                                                             notificacion.categoria}
                                                     </span>
@@ -263,15 +263,15 @@ export default function NotificacionesMenu() {
                                                     )}
                                                 </div>
 
-                                                <p className="text-sm font-semibold text-slate-800">
+                                                <p className="break-words text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">
                                                     {notificacion.titulo}
                                                 </p>
 
-                                                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                                                <p className="mt-1 break-words text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
                                                     {notificacion.mensaje}
                                                 </p>
 
-                                                <div className="mt-2 flex items-center justify-between gap-2">
+                                                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                                                     <span className="flex items-center gap-1 text-[11px] text-slate-400">
                                                         <Clock size={12} />
                                                         {formatoFecha(notificacion.actualizadaEn)}
