@@ -25,6 +25,11 @@ enum RolUsuario {
   CONDUCTOR
 }
 
+enum RolMensajeIA {
+  USUARIO
+  ASISTENTE
+}
+
 enum EstadoUsuario {
   ACTIVO
   INACTIVO
@@ -211,6 +216,7 @@ model Usuario {
   historialDespachos              HistorialDespacho[]    @relation("AutorHistorialDespacho")
   configuracionesEmpresaActualizadas ConfiguracionEmpresa[] @relation("ConfiguracionEmpresaActualizadaPor")
   notificaciones                  Notificacion[]
+  conversacionesIA                ConversacionIA[]
 }
 
 // ==========================================
@@ -972,4 +978,29 @@ model Notificacion {
   @@index([usuarioId, leidaEn, creadaEn])
   @@index([usuarioId, resueltaEn])
   @@index([categoria, creadaEn])
+}
+
+model ConversacionIA {
+  id             Int      @id @default(autoincrement())
+  usuarioId      Int
+  titulo         String   @db.VarChar(160)
+  creadaEn       DateTime @default(now())
+  actualizadaEn  DateTime @updatedAt
+
+  usuario  Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  mensajes MensajeIA[]
+
+  @@index([usuarioId, actualizadaEn])
+}
+
+model MensajeIA {
+  id             Int          @id @default(autoincrement())
+  conversacionId Int
+  rol            RolMensajeIA
+  contenido      String       @db.Text
+  creadoEn       DateTime     @default(now())
+
+  conversacion ConversacionIA @relation(fields: [conversacionId], references: [id], onDelete: Cascade)
+
+  @@index([conversacionId, creadoEn])
 }

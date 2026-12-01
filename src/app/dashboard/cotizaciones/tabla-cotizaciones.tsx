@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, Download, Eye, FilterX, Search } from "lucid
 import { EstadoCotizacionBadge } from "./estado-badge";
 import { AccionesEstadoCotizacion } from "./acciones-estado";
 import { ConvertirCotizacionAVenta } from "./convertir-venta";
+import { PrevisualizarPdf } from "@/components/documentos/previsualizar-pdf";
 
 export type FilaCotizacion = {
   id: number;
@@ -112,6 +113,7 @@ export function TablaCotizaciones({ filas, total, filtros, productos }: { filas:
               <td className="whitespace-nowrap px-4 py-4 text-right font-bold tabular-nums text-[#123E70]">{formatoDinero(c.total, c.moneda)}</td>
               <td className="px-4 py-3"><div className="flex min-w-[190px] flex-wrap items-center gap-1.5">
                 <button type="button" onClick={() => setCotizacionSeleccionada(c.id)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-xs font-semibold text-[#123E70] hover:bg-slate-50" title="Ver detalle de cotización" aria-label={`Ver detalle de ${codigo(c.id)} versión ${c.version}`}><Eye className="h-3.5 w-3.5"/> Ver</button>
+                <PrevisualizarPdf titulo={`${codigo(c.id)} · v${c.version}`} src={`/dashboard/cotizaciones/${c.id}/pdf`} nombreArchivo={`${codigo(c.id)}-v${c.version}.pdf`} />
                 <a href={`/dashboard/cotizaciones/${c.id}/pdf`} download={`${codigo(c.id)}-v${c.version}.pdf`} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-xs font-semibold text-[#123E70] hover:bg-slate-50" title="Descargar PDF"><Download className="h-3.5 w-3.5"/> PDF</a>
                 <AccionesEstadoCotizacion cotizacionId={c.id} estado={c.estado} />
                 {c.estado === "RECHAZADA" && !c.revisionSiguienteId && (!c.etapaOportunidad || !["GANADA","PERDIDA"].includes(c.etapaOportunidad)) && <Link href={`/dashboard/cotizaciones?revisar=${c.id}`} className="rounded-md bg-sky-50 px-2 py-1.5 text-xs font-semibold text-[#087EBD] hover:bg-sky-100">Crear v{c.version+1}</Link>}
