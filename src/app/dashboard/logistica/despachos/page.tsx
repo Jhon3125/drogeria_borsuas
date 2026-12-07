@@ -6,7 +6,7 @@ import { actualizarDespacho } from "../actions";
 import DespachosClient from "./despachos-client";
 
 type Props = {
-  searchParams?: Promise<{ vista?: string | string[] }>;
+  searchParams?: Promise<{ vista?: string | string[]; despacho?: string; busqueda?: string; estado?: string; fecha?: string; pagina?: string }>;
 };
 
 function fechaActualLima() {
@@ -527,17 +527,18 @@ async function VistaConductor({
 
 export default async function DespachosPage({ searchParams }: Props) {
   const usuario = await exigirRol(["SUPER_ADMIN", "ADMIN", "ALMACEN", "CONDUCTOR"]);
-  const conductor = usuario.rol === "CONDUCTOR";
-
-  if (conductor) {
+  if (usuario.rol === "CONDUCTOR") {
     const params = searchParams ? await searchParams : {};
     const valorVista = Array.isArray(params.vista) ? params.vista[0] : params.vista;
     const vista = ["historial", "perfil"].includes(valorVista ?? "") ? valorVista! : "entregas";
     return <VistaConductor usuario={usuario} vista={vista} />;
   }
+  const params = searchParams ? await searchParams : {};
+  const valorVista = Array.isArray(params.vista) ? params.vista[0] : params.vista;
+  const vistaInicial = ["monitoreo", "tabla", "calendario"].includes(valorVista ?? "") ? valorVista as "monitoreo" | "tabla" | "calendario" : "monitoreo";
 
   // La vista administrativa usa un cliente interactivo; la experiencia del conductor permanece intacta.
-  const [despachos, pendientes, enRuta, entregados, reprogramados] = await Promise.all([
+  const [despachos, pendientes, salidaConfirmada, enRuta, entregados, reprogramados] = await Promise.all([
     prisma.despacho.findMany({
       orderBy: { fechaCreacion: "desc" },
       take: 150,
@@ -548,7 +549,7 @@ export default async function DespachosPage({ searchParams }: Props) {
             id: true,
             fecha: true,
             conductor: { select: { nombre: true } },
-            vehiculo: { select: { placa: true } },
+            vehiculo: { select: { placa: true, modelo: true } },
           },
         },
         venta: {
@@ -566,9 +567,11 @@ export default async function DespachosPage({ searchParams }: Props) {
           },
         },
         evidencia: { select: { id: true } },
+        historial: { where: { estadoNuevo: "REPROGRAMADO" }, orderBy: { fecha: "desc" }, take: 1, select: { fecha: true } },
       },
     }),
     prisma.despacho.count({ where: { estado: "PENDIENTE" } }),
+    prisma.despacho.count({ where: { estado: "SALIDA_CONFIRMADA" } }),
     prisma.despacho.count({ where: { estado: "EN_RUTA" } }),
     prisma.despacho.count({ where: { estado: "ENTREGADO" } }),
     prisma.despacho.count({ where: { estado: "REPROGRAMADO" } }),
@@ -581,13 +584,14 @@ export default async function DespachosPage({ searchParams }: Props) {
     fechaCreacion: d.fechaCreacion.toISOString(),
     fechaActualizacion: d.fechaActualizacion.toISOString(),
     fechaRuta: d.hojaRuta?.fecha.toISOString() ?? null,
+    fechaProgramacion: d.hojaRuta?.fecha.toISOString() ?? null,
     importeTotal: Number(d.venta.importeTotal.toString()),
     moneda: d.venta.moneda,
     cliente: d.venta.cliente.razonSocial,
     direccion: d.venta.cliente.direccion,
     rutaId: d.hojaRuta?.id ?? null,
     conductor: d.hojaRuta?.conductor.nombre ?? null,
-    vehiculo: d.hojaRuta?.vehiculo.placa ?? null,
+    vehiculo: d.hojaRuta ? `${d.hojaRuta.vehiculo.placa} · ${d.hojaRuta.vehiculo.modelo}` : null,
     productos: d.venta.detalles.map((detalle) => ({
       id: detalle.id,
       nombre: detalle.producto.nombre,
@@ -596,6 +600,7 @@ export default async function DespachosPage({ searchParams }: Props) {
     detallesCount: d.detalles.length,
     gestionCompleta: Boolean(d.hojaRuta) && d.detalles.length === 0,
     salidaInventarioEn: d.salidaInventarioEn?.toISOString() ?? null,
+    fechaReprogramacion: d.historial[0]?.fecha.toISOString() ?? null,
     entregadoEn: d.entregadoEn?.toISOString() ?? null,
     receptor: d.receptor,
     observacion: d.observacion,
@@ -607,7 +612,12 @@ export default async function DespachosPage({ searchParams }: Props) {
   return (
     <DespachosClient
       despachos={datos}
-      resumen={{ pendientes, enRuta, entregados, reprogramados }}
+      resumen={{ pendientes, salidaConfirmada, enRuta, entregados, reprogramados }}
+      rol={usuario.rol as "SUPER_ADMIN" | "ADMIN" | "ALMACEN"}
+      vistaInicial={vistaInicial}
+      despachoInicial={/^\d+$/.test(params.despacho ?? "") ? Number(params.despacho) : null}
+      filtrosIniciales={{ busqueda: params.busqueda ?? "", estado: params.estado ?? "TODOS", fecha: params.fecha ?? "", pagina: Number(params.pagina) || 1 }}
+      mesCalendarioInicial={fechaActualLima().slice(0, 7)}
     />
   );
 }

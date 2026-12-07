@@ -1,18 +1,20 @@
 import { existsSync, realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { NextRequest } from "next/server";
 import ExcelJS from "exceljs";
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { Prisma } from "@/generated/prisma/client";
 import type { MetodoPago } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/prisma";
 import { exigirRol } from "@/lib/guard";
 import { calcularGasto } from "@/lib/gastos/calculos";
 import { obtenerConfiguracionEmpresa } from "@/lib/configuracion/empresa";
+import { desplazarMesReporte, esMesReporteValido, limitesMesPeru } from "@/lib/reportes/periodo";
+import { cargarLogotipoPdf, dibujarEncabezadoPdf, INICIO_CONTENIDO_PDF } from "@/lib/documentos/encabezado-pdf";
+import { exportarReporteIndividual } from "@/lib/reportes/exportacion-individual";
 
 export const dynamic = "force-dynamic";
-const dinero = (n: number) => `S/ ${n.toFixed(2)}`;
+const dinero = (n: number, moneda: "PEN" | "USD" = "PEN") => `${moneda} ${n.toFixed(2)}`;
 const total = (n: number[]) => n.reduce((a,b)=>a+b,0);
 type MonedaGasto = "PEN" | "USD";
 type GastoReporte = {
@@ -39,6 +41,7 @@ function resumirGastos(gastos: GastoReporte[]) {
   return resumen;
 }
 const dineroGasto = (moneda: MonedaGasto, importe: Prisma.Decimal) => `${moneda} ${importe.toFixed(2)}`;
+const fechaISOPeru = (fecha: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(fecha);
 function calcularGastoReporte(gasto: GastoReporte) {
   const sinPagosRegistrados = gasto.flujoCajaLegacy && gasto.pagos.length === 0;
   const tienePagoLegado = sinPagosRegistrados && gasto.medioPagoLegacy !== null && gasto.medioPagoLegacy !== "CREDITO";
@@ -88,85 +91,107 @@ function archivoPublico(ruta: string) {
   if (!rel || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return null;
   return { path: real, extension: extname(real).toLowerCase() };
 }
-async function cargarLogo(pdf: PDFDocument, ruta: string | null | undefined): Promise<PDFImage | null> {
-  if (!ruta) return null;
-  try {
-    const local = archivoPublico(ruta);
-    if (!local) return null;
-    const bytes = await readFile(local.path);
-    if (local.extension === ".png") return await pdf.embedPng(bytes);
-    if ([".jpg", ".jpeg"].includes(local.extension)) return await pdf.embedJpg(bytes);
-  } catch { return null; }
-  return null;
-}
-
 export async function GET(req: NextRequest) {
   await exigirRol(["SUPER_ADMIN", "ADMIN"]);
   const mes = req.nextUrl.searchParams.get("mes") ?? "";
   const formato = req.nextUrl.searchParams.get("formato");
-  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(mes) || !["csv", "xlsx", "pdf"].includes(formato ?? "")) {
+  if (!esMesReporteValido(mes) || !["csv", "xlsx", "pdf"].includes(formato ?? "")) {
     return new Response("Parámetros inválidos", {status: 400});
   }
-  const [y,m] = mes.split("-").map(Number);
-  const inicio = new Date(Date.UTC(y,m-1,1));
-  const fin = new Date(Date.UTC(y,m,1));
-  const anterior = new Date(Date.UTC(y,m-2,1));
-  const seisInicio = new Date(Date.UTC(y,m-6,1));
+  if (formato === "xlsx" || formato === "pdf") {
+    const archivo = await exportarReporteIndividual("resumen", mes, formato, new URLSearchParams());
+    return new Response(archivo.bytes, { headers: {
+      "Content-Type": archivo.contentType,
+      "Content-Disposition": `attachment; filename="BORSUAS-general-${mes}.${formato}"`,
+      "Cache-Control": "private, no-store",
+    } });
+  }
+  const { inicio, fin } = limitesMesPeru(mes);
+  const mesAnterior = desplazarMesReporte(mes, -1);
+  const inicioAnterior = limitesMesPeru(mesAnterior).inicio;
+  const inicioEvolucion = limitesMesPeru(desplazarMesReporte(mes, -5)).inicio;
+  const periodosEvolucion = Array.from({ length: 6 }, (_, indice) => {
+    const rango = limitesMesPeru(desplazarMesReporte(mes, indice - 5));
+    return { ...rango, label: new Intl.DateTimeFormat("es-PE", { month: "short", timeZone: "America/Lima" }).format(rango.inicio) };
+  });
   const [ventas,pagos,gastos,despachos,cuentasAbiertas,productosActivos] = await Promise.all([
-    prisma.venta.findMany({where:{fecha:{gte:seisInicio,lt:fin},moneda:"PEN",estado:{not:"ANULADA"}},orderBy:{fecha:"asc"},select:{id:true,fecha:true,estado:true,importeTotal:true,saldoPendiente:true,cliente:{select:{razonSocial:true}},detalles:{select:{cantidad:true,precioUnitario:true,descuento:true,producto:{select:{nombre:true,precioCompra:true}}}}}}),
-    prisma.pago.findMany({where:{fecha:{gte:seisInicio,lt:fin},venta:{moneda:"PEN",estado:{not:"ANULADA"}}},select:{monto:true,fecha:true,metodoPago:true}}),
-    prisma.gasto.findMany({where:{fecha:{gte:seisInicio,lt:fin}},select:{id:true,monto:true,moneda:true,fecha:true,categoriaNombreRegistrado:true,anuladoEn:true,motivoAnulacion:true,fechaVencimiento:true,flujoCajaLegacy:true,medioPagoLegacy:true,pagos:{select:{monto:true,reversiones:{select:{tipo:true,monto:true}}}}}}),
+    prisma.venta.findMany({where:{fecha:{gte:inicioEvolucion,lt:fin},estado:{not:"ANULADA"}},orderBy:{fecha:"asc"},select:{id:true,fecha:true,estado:true,moneda:true,importeTotal:true,saldoPendiente:true,cliente:{select:{id:true,razonSocial:true,documento:true}},detalles:{select:{cantidad:true,precioUnitario:true,descuento:true,producto:{select:{id:true,codigo:true,nombre:true,precioCompra:true}}}}}}),
+    prisma.pago.findMany({where:{fecha:{gte:inicioEvolucion,lt:fin},venta:{estado:{not:"ANULADA"}}},select:{monto:true,fecha:true,metodoPago:true,venta:{select:{moneda:true}}}}),
+    prisma.gasto.findMany({where:{fecha:{gte:inicioEvolucion,lt:fin}},select:{id:true,monto:true,moneda:true,fecha:true,categoriaNombreRegistrado:true,anuladoEn:true,motivoAnulacion:true,fechaVencimiento:true,flujoCajaLegacy:true,medioPagoLegacy:true,pagos:{select:{monto:true,reversiones:{select:{tipo:true,monto:true}}}}}}),
     prisma.despacho.findMany({where:{OR:[{hojaRuta:{fecha:{gte:inicio,lt:fin}}},{entregadoEn:{gte:inicio,lt:fin}}]},select:{id:true,estado:true,entregadoEn:true,hojaRuta:{select:{fecha:true}}}}),
     prisma.venta.aggregate({where:{moneda:"PEN",estado:{not:"ANULADA"},saldoPendiente:{gt:0}},_sum:{saldoPendiente:true},_count:{id:true}}),
     prisma.producto.count({where:{estado:true}}),
   ]);
-  const dentro=(d:Date,a:Date,b:Date)=>d>=a&&d<b;
+  const dentro=(d:Date,a:Date=inicio,b:Date=fin)=>d>=a&&d<b;
   const vm=ventas.filter(v=>dentro(v.fecha,inicio,fin));
-  const va=ventas.filter(v=>dentro(v.fecha,anterior,inicio));
+  const va=ventas.filter(v=>dentro(v.fecha,inicioAnterior,inicio));
   const pm=pagos.filter(p=>dentro(p.fecha,inicio,fin));
-  const pa=pagos.filter(p=>dentro(p.fecha,anterior,inicio));
+  const pa=pagos.filter(p=>dentro(p.fecha,inicioAnterior,inicio));
   const gastosReporte = gastos as GastoReporte[];
   const gm=gastosReporte.filter(g=>dentro(g.fecha,inicio,fin));
-  const ga=gastosReporte.filter(g=>dentro(g.fecha,anterior,inicio));
+  const ga=gastosReporte.filter(g=>dentro(g.fecha,inicioAnterior,inicio));
   const resumenMes = resumirGastos(gm);
   const resumenAnterior = resumirGastos(ga);
-  const ventasMes=total(vm.map(v=>Number(v.importeTotal)));
-  const cobrosMes=total(pm.map(p=>Number(p.monto)));
-  const comparativo=[
-    ["Ventas",ventasMes,total(va.map(v=>Number(v.importeTotal)))],
-    ["Cobros",cobrosMes,total(pa.map(p=>Number(p.monto)))],
-  ] as const;
-  const productos = new Map<string,{cantidad:number,ingreso:number,costo:number,sinCosto:boolean}>();
-  for (const v of vm) {
+  const ventasMes={PEN:total(vm.filter(v=>v.moneda==="PEN").map(v=>Number(v.importeTotal))),USD:total(vm.filter(v=>v.moneda==="USD").map(v=>Number(v.importeTotal)))};
+  const cobrosMes={PEN:total(pm.filter(p=>p.venta.moneda==="PEN").map(p=>Number(p.monto))),USD:total(pm.filter(p=>p.venta.moneda==="USD").map(p=>Number(p.monto)))};
+  const comparativo=( ["PEN","USD"] as const).flatMap(moneda=>[
+    { nombre:`Ventas emitidas · ${moneda}`,moneda,actual:ventasMes[moneda],anterior:total(va.filter(v=>v.moneda===moneda).map(v=>Number(v.importeTotal))) },
+    { nombre:`Cobros · ${moneda}`,moneda,actual:cobrosMes[moneda],anterior:total(pa.filter(p=>p.venta.moneda===moneda).map(p=>Number(p.monto))) },
+  ]);
+  const productos = new Map<number,{id:number,codigo:string,nombre:string,cantidad:number,ingreso:number,costo:number,sinCosto:boolean}>();
+  for (const v of vm.filter(venta=>venta.moneda==="PEN")) {
     const pesos=v.detalles.map(d=>Math.max(0,d.cantidad*Number(d.precioUnitario)-Number(d.descuento)));
     const pesoTotal=total(pesos);
     v.detalles.forEach((d,i)=>{
-      const nombre=d.producto.nombre;
-      const dato=productos.get(nombre)??{cantidad:0,ingreso:0,costo:0,sinCosto:false};
+      const dato=productos.get(d.producto.id)??{id:d.producto.id,codigo:d.producto.codigo,nombre:d.producto.nombre,cantidad:0,ingreso:0,costo:0,sinCosto:false};
       dato.cantidad+=d.cantidad;
       dato.ingreso+=pesoTotal>0?Number(v.importeTotal)*pesos[i]/pesoTotal:0;
       const costo=Number(d.producto.precioCompra);
       if(costo<=0)dato.sinCosto=true; else dato.costo+=costo*d.cantidad;
-      productos.set(nombre,dato);
+      productos.set(d.producto.id,dato);
     });
   }
-  const rentables=[...productos.entries()].sort((a,b)=>b[1].ingreso-a[1].ingreso);
-  const clientesDelMes=new Map<string,{total:number,ventas:number}>();
-  const productosDelMes=new Map<string,{unidades:number,ventas:number}>();
+  const rentables=[...productos.values()].sort((a,b)=>b.ingreso-a.ingreso);
+  const clientesDelMes=new Map<number,{id:number,nombre:string,documento:string|null,ventasPEN:number,ventasUSD:number,PEN:number,USD:number}>();
+  const productosDelMes=new Map<number,{id:number,codigo:string,nombre:string,unidades:number,ventas:number}>();
   for(const venta of vm){
-    const cliente=clientesDelMes.get(venta.cliente.razonSocial)??{total:0,ventas:0};cliente.total+=Number(venta.importeTotal);cliente.ventas++;clientesDelMes.set(venta.cliente.razonSocial,cliente);
-    for(const detalle of venta.detalles){const producto=productosDelMes.get(detalle.producto.nombre)??{unidades:0,ventas:0};producto.unidades+=detalle.cantidad;producto.ventas++;productosDelMes.set(detalle.producto.nombre,producto);}
+    const cliente=clientesDelMes.get(venta.cliente.id)??{id:venta.cliente.id,nombre:venta.cliente.razonSocial,documento:venta.cliente.documento,ventasPEN:0,ventasUSD:0,PEN:0,USD:0};cliente[venta.moneda]+=Number(venta.importeTotal);if(venta.moneda==="PEN")cliente.ventasPEN++;else cliente.ventasUSD++;clientesDelMes.set(venta.cliente.id,cliente);
+    for(const detalle of venta.detalles){const producto=productosDelMes.get(detalle.producto.id)??{id:detalle.producto.id,codigo:detalle.producto.codigo,nombre:detalle.producto.nombre,unidades:0,ventas:0};producto.unidades+=detalle.cantidad;producto.ventas++;productosDelMes.set(detalle.producto.id,producto);}
   }
-  const mejoresClientes=[...clientesDelMes.entries()].sort((a,b)=>b[1].total-a[1].total).slice(0,10);
-  const mejoresProductos=[...productosDelMes.entries()].sort((a,b)=>b[1].unidades-a[1].unidades).slice(0,10);
+  const mejoresClientes={PEN:[...clientesDelMes.values()].filter(cliente=>cliente.PEN>0).sort((a,b)=>b.PEN-a.PEN).slice(0,5),USD:[...clientesDelMes.values()].filter(cliente=>cliente.USD>0).sort((a,b)=>b.USD-a.USD).slice(0,5)};
+  const mejoresProductos=[...productosDelMes.values()].sort((a,b)=>b.unidades-a.unidades||a.id-b.id).slice(0,5);
+  const evolucion=periodosEvolucion.map(periodo=>{
+    const sales=ventas.filter(v=>dentro(v.fecha,periodo.inicio,periodo.fin));
+    const collections=pagos.filter(p=>dentro(p.fecha,periodo.inicio,periodo.fin));
+    const expense=resumirGastos(gastosReporte.filter(g=>dentro(g.fecha,periodo.inicio,periodo.fin)));
+    return {label:periodo.label,inicio:periodo.inicio,ventas:{PEN:total(sales.filter(v=>v.moneda==="PEN").map(v=>Number(v.importeTotal))),USD:total(sales.filter(v=>v.moneda==="USD").map(v=>Number(v.importeTotal)))},cobros:{PEN:total(collections.filter(p=>p.venta.moneda==="PEN").map(p=>Number(p.monto))),USD:total(collections.filter(p=>p.venta.moneda==="USD").map(p=>Number(p.monto)))},gastos:expense};
+  });
   const variacion=(a:number,b:number)=>b>0?`${((a-b)/b*100).toFixed(1)}%`:"Sin base";
+  const empresa=await obtenerConfiguracionEmpresa();
   if (formato==="csv") {
     const rows:unknown[][]=[
       ["BORSUAS ERP - REPORTE OPERATIVO",mes],
-      ["Moneda", "PEN"],
+      ["Razón social",empresa?.razonSocial??""],
+      ["Nombre comercial",empresa?.nombreComercial??""],
+      ["RUC",empresa?.ruc??""],
+      ["Dirección fiscal",empresa?.direccionFiscal??""],
+      ["Teléfono",empresa?.telefono??""],
+      ["Correo",empresa?.correo??""],
+      ["Monedas de ventas y cobros","PEN y USD, informadas por separado"],
+      [],["VENTAS Y COBROS DEL PERÍODO","Moneda","Importe","Operaciones"],
+      ...(["PEN","USD"] as const).flatMap(moneda=>[
+        ["Ventas emitidas",moneda,ventasMes[moneda],vm.filter(v=>v.moneda===moneda).length],
+        ["Cobros registrados",moneda,cobrosMes[moneda],pm.filter(p=>p.venta.moneda===moneda).length],
+      ]),
       ["Advertencia", "Margen estimado usando precioCompra actual; no es utilidad contable ni costo historico"],
       [],["COMPARATIVO","Mes actual","Mes anterior","Variacion"],
-      ...comparativo.map(([n,a,b])=>[n,a.toFixed(2),b.toFixed(2),variacion(a,b)]),
+      ...comparativo.map(item=>[item.nombre,item.actual.toFixed(2),item.anterior.toFixed(2),variacion(item.actual,item.anterior)]),
+      [],["EVOLUCIÓN VENTAS Y COBROS","Moneda","Ventas emitidas","Cobros efectivos"],
+      ...evolucion.flatMap(item=>(["PEN","USD"] as const).map(moneda=>[item.label,moneda,item.ventas[moneda],item.cobros[moneda]])),
+      [],["CLIENTES DESTACADOS","Moneda","Puesto","ID","Cliente","Documento","N.º ventas","Importe"],
+      ...(["PEN","USD"] as const).flatMap(moneda=>mejoresClientes[moneda].map((cliente,index)=>[moneda,index+1,cliente.id,cliente.nombre,cliente.documento??"",cliente[moneda==="PEN"?"ventasPEN":"ventasUSD"],cliente[moneda]])),
+      [],["PRODUCTOS MÁS VENDIDOS","Puesto","ID","Código","Producto","Unidades","Líneas de venta"],
+      ...mejoresProductos.map((producto,index)=>[index+1,producto.id,producto.codigo,producto.nombre,producto.unidades,producto.ventas]),
       [],["GASTOS ACTIVOS POR FECHA DEL GASTO","Moneda","Medida","Periodo","Mes anterior"],
       ...(["PEN", "USD"] as const).flatMap(moneda => {
         const actual = resumenMes[moneda], previo = resumenAnterior[moneda];
@@ -179,14 +204,13 @@ export async function GET(req: NextRequest) {
       [],["GASTOS ANULADOS - DETALLE HISTORICO","ID","Fecha del gasto","Fecha de anulacion","Categoria","Moneda","Importe original","Motivo"],
       ...gm.filter(g=>g.anuladoEn).map(g=>[g.id,g.fecha.toISOString().slice(0,10),g.anuladoEn?.toISOString().slice(0,10),g.categoriaNombreRegistrado,g.moneda,g.monto.toFixed(2),g.motivoAnulacion??""]),
       [],["PRODUCTO","Unidades","Ingreso asignado PEN","Costo estimado PEN","Margen estimado PEN"],
-      ...rentables.map(([n,d])=>[n,d.cantidad,d.ingreso.toFixed(2),d.sinCosto?"No disponible":d.costo.toFixed(2),d.sinCosto?"Sin calculo":(d.ingreso-d.costo).toFixed(2)]),
-      [],["VENTA","Fecha UTC","Cliente","Estado","Total PEN","Saldo actual PEN"],
-      ...vm.map(v=>[`VEN-${String(v.id).padStart(5,"0")}`,v.fecha.toISOString().slice(0,10),v.cliente.razonSocial,v.estado,Number(v.importeTotal).toFixed(2),Number(v.saldoPendiente).toFixed(2)]),
+      ...rentables.map(d=>[d.nombre,d.cantidad,d.ingreso.toFixed(2),d.sinCosto?"No disponible":d.costo.toFixed(2),d.sinCosto?"Sin calculo":(d.ingreso-d.costo).toFixed(2)]),
+      [],["VENTA","Fecha America/Lima","Cliente","Estado","Moneda","Importe","Saldo actual"],
+      ...vm.map(v=>[`VEN-${String(v.id).padStart(5,"0")}`,fechaISOPeru(v.fecha),v.cliente.razonSocial,v.estado,v.moneda,Number(v.importeTotal).toFixed(2),Number(v.saldoPendiente).toFixed(2)]),
     ];
     const contenido="\uFEFF"+rows.map(r=>r.map(campo).join(";")).join("\r\n");
     return new Response(contenido,{headers:{"Content-Type":"text/csv; charset=utf-8","Content-Disposition":`attachment; filename="BORSUAS-reporte-${mes}.csv"`,"Cache-Control":"private, no-store"}});
   }
-  const empresa=await obtenerConfiguracionEmpresa();
   if(formato==="xlsx"){
     const workbook=new ExcelJS.Workbook();
     workbook.creator=empresa?.nombreComercial||empresa?.razonSocial||"Borsuas ERP";
@@ -195,7 +219,7 @@ export async function GET(req: NextRequest) {
     workbook.company=empresa?.razonSocial||"";
     const companyLine=[empresa?.razonSocial,empresa?.nombreComercial,empresa?.ruc?`RUC ${empresa.ruc}`:null,empresa?.direccionFiscal,empresa?.telefono,empresa?.correo].filter(Boolean).join(" | ");
     const generated=new Date();
-    const periodLabel=new Intl.DateTimeFormat("es-PE",{month:"long",year:"numeric",timeZone:"UTC"}).format(inicio);
+    const periodLabel=new Intl.DateTimeFormat("es-PE",{month:"long",year:"numeric",timeZone:"America/Lima"}).format(inicio);
     const addSheet=(name:string,title:string,headers:string[],widths:number[],rows:(string|number|Date|null)[][],dateCols:number[]=[],moneyCols:number[]=[])=>{
       const sheet=workbook.addWorksheet(name,{views:[{state:"frozen",ySplit:6,showGridLines:false}]});
       headers.forEach((_,i)=>{sheet.getColumn(i+1).width=widths[i]??18;});
@@ -216,8 +240,10 @@ export async function GET(req: NextRequest) {
       return sheet;
     };
     const resumenRows:[string,number,string][]=[
-      ["Ventas emitidas - PEN",ventasMes,"Importe facturado del período; excluye anuladas."],
-      ["Cobros registrados - PEN",cobrosMes,"Pagos recibidos en el período, incluso para ventas de meses previos."],
+      ["Ventas emitidas - PEN",ventasMes.PEN,"Importe facturado del período; excluye anuladas."],
+      ["Ventas emitidas - USD",ventasMes.USD,"Importe facturado del período; moneda separada, excluye anuladas."],
+      ["Cobros registrados - PEN",cobrosMes.PEN,"Pagos recibidos en el período, incluso para ventas de meses previos."],
+      ["Cobros registrados - USD",cobrosMes.USD,"Pagos recibidos en el período, incluso para ventas de meses previos."],
       ["Cuentas por cobrar - PEN",Number(cuentasAbiertas._sum.saldoPendiente??0),`${cuentasAbiertas._count.id} ventas con saldo; cartera abierta actual.`],
       ["Gasto efectivo - PEN",resumenMes.PEN.efectivo.toNumber(),"Importe original menos devoluciones reales; gastos activos por fecha del gasto."],
       ["Gasto efectivo - USD",resumenMes.USD.efectivo.toNumber(),"Importe original menos devoluciones reales; separado de PEN."],
@@ -225,100 +251,85 @@ export async function GET(req: NextRequest) {
       ["Saldo pendiente de gastos - PEN",resumenMes.PEN.saldo.toNumber(),"Gasto efectivo menos neto pagado."],
       ["Neto pagado - USD",resumenMes.USD.netoPagado.toNumber(),"Pagos menos devoluciones reales y correcciones de error."],
       ["Saldo pendiente de gastos - USD",resumenMes.USD.saldo.toNumber(),"Gasto efectivo menos neto pagado."],
-      ["Saldo de ventas emitidas - PEN",total(vm.map(v=>Number(v.saldoPendiente))),"Saldo actual de las ventas emitidas durante el per\u00EDodo."],
+      ["Saldo de ventas emitidas - PEN",total(vm.filter(v=>v.moneda==="PEN").map(v=>Number(v.saldoPendiente))),"Saldo actual de las ventas PEN emitidas durante el per\u00EDodo."],
       ["Entregas confirmadas",despachos.filter(d=>d.estado==="ENTREGADO"&&d.entregadoEn&&d.entregadoEn>=inicio&&d.entregadoEn<fin).length,"Entregadas dentro del período."],
       ["Productos activos",productosActivos,"Cat\u00E1logo activo al momento de generar el reporte."],
     ];
     const summarySheet=addSheet("Resumen ejecutivo","RESUMEN EJECUTIVO",["Indicador","Valor","Interpretaci\u00F3n"],[38,20,76],resumenRows);
-    resumenRows.forEach((_,index)=>{const cell=summarySheet.getCell(index+7,2);if(index<10)cell.numFmt="#,##0.00;[Red]-#,##0.00";cell.font={name:"Aptos",size:10,bold:true,color:{argb:"FF123E70"}};cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFEAF5F0"}};});
+    resumenRows.forEach((_,index)=>{const cell=summarySheet.getCell(index+7,2);if(index<12)cell.numFmt="#,##0.00;[Red]-#,##0.00";cell.font={name:"Aptos",size:10,bold:true,color:{argb:"FF123E70"}};cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFEAF5F0"}};});
     const logoPath=empresa?.logoLocal?archivoPublico(empresa.logoLocal):null;
     if(logoPath&&[".png",".jpg",".jpeg"].includes(logoPath.extension)){
       const imageId=workbook.addImage({filename:logoPath.path,extension:logoPath.extension===".png"?"png":"jpeg"});
       summarySheet.addImage(imageId,{tl:{col:0,row:0},ext:{width:68,height:42}});
     }
-    const evolucionRows=Array.from({length:6},(_,i)=>{
-      const date=new Date(Date.UTC(y,m-6+i,1)),yy=date.getUTCFullYear(),mm=date.getUTCMonth();
-      const same=(d:Date)=>d.getUTCFullYear()===yy&&d.getUTCMonth()===mm;
-      const expense=resumirGastos(gastosReporte.filter(g=>same(g.fecha)));
-      return [date,total(ventas.filter(v=>same(v.fecha)).map(v=>Number(v.importeTotal))),total(pagos.filter(p=>same(p.fecha)).map(p=>Number(p.monto))),expense.PEN.original.toNumber(),expense.PEN.efectivo.toNumber(),expense.USD.original.toNumber(),expense.USD.efectivo.toNumber()];
-    });
-    addSheet("Evolucion","EVOLUCIÓN MENSUAL",["Mes","Ventas PEN","Cobros PEN","Obligación original PEN","Gasto efectivo PEN","Obligación original USD","Gasto efectivo USD"],[18,18,18,25,22,25,22],evolucionRows,[1],[2,3,4,5,6,7]);
-    addSheet("Ventas PEN","VENTAS EMITIDAS DEL PERÍODO",["ID","Fecha","Cliente","Estado","Total PEN","Saldo actual PEN"],[16,16,36,20,18,20],vm.map(v=>[`VEN-${String(v.id).padStart(5,"0")}`,v.fecha,v.cliente.razonSocial,v.estado,Number(v.importeTotal),Number(v.saldoPendiente)]),[2],[5,6]);
-    addSheet("Cobros PEN","COBROS RECIBIDOS DEL PERÍODO",["Fecha","Medio de pago","Monto PEN"],[18,28,18],pm.map(p=>[p.fecha,p.metodoPago.replaceAll("_"," "),Number(p.monto)]),[1],[3]);
+    const evolucionRows=evolucion.map(item=>[item.inicio,item.ventas.PEN,item.ventas.USD,item.cobros.PEN,item.cobros.USD,item.gastos.PEN.original.toNumber(),item.gastos.PEN.efectivo.toNumber(),item.gastos.USD.original.toNumber(),item.gastos.USD.efectivo.toNumber()]);
+    addSheet("Evolucion","EVOLUCIÓN MENSUAL",["Mes","Ventas PEN","Ventas USD","Cobros PEN","Cobros USD","Obligación original PEN","Gasto efectivo PEN","Obligación original USD","Gasto efectivo USD"],[18,18,18,18,18,25,22,25,22],evolucionRows,[1],[2,3,4,5,6,7,8,9]);
+    addSheet("Ventas","VENTAS EMITIDAS DEL PERÍODO",["ID","Fecha","Cliente","Estado","Moneda","Total","Saldo actual"],[16,16,36,20,12,18,20],vm.map(v=>[`VEN-${String(v.id).padStart(5,"0")}`,v.fecha,v.cliente.razonSocial,v.estado,v.moneda,Number(v.importeTotal),Number(v.saldoPendiente)]),[2],[6,7]);
+    addSheet("Cobros","COBROS RECIBIDOS DEL PERÍODO",["Fecha efectiva","Medio de pago","Moneda","Monto"],[18,28,12,18],pm.map(p=>[p.fecha,p.metodoPago.replaceAll("_"," "),p.venta.moneda,Number(p.monto)]),[1],[4]);
     addSheet("Gastos activos","GASTOS ACTIVOS POR FECHA DEL GASTO",["ID","Fecha del gasto","Categoría","Moneda","Original","Gasto efectivo","Neto pagado","Saldo pendiente"],[14,18,30,12,18,20,18,20],gastosReporte.filter(g=>dentro(g.fecha,inicio,fin)&&!g.anuladoEn).map(g=>{const c=calcularGastoReporte(g);return[g.id,g.fecha,g.categoriaNombreRegistrado,g.moneda,g.monto.toNumber(),c.efectivo.toNumber(),c.netoPagado.toNumber(),c.saldo.toNumber()];}),[2],[5,6,7,8]);
     const gastosPorCategoria=new Map<string,{original:number,efectivo:number,neto:number,saldo:number}>();
     for(const gasto of gastosReporte.filter(g=>dentro(g.fecha,inicio,fin)&&!g.anuladoEn)){const key=`${gasto.moneda} | ${gasto.categoriaNombreRegistrado}`;const c=calcularGastoReporte(gasto);const values=gastosPorCategoria.get(key)??{original:0,efectivo:0,neto:0,saldo:0};values.original+=gasto.monto.toNumber();values.efectivo+=c.efectivo.toNumber();values.neto+=c.netoPagado.toNumber();values.saldo+=c.saldo.toNumber();gastosPorCategoria.set(key,values);}
     addSheet("Gastos categoria","GASTOS ACTIVOS POR CATEGORÍA",["Moneda / categoría","Importe original","Gasto efectivo","Neto pagado","Saldo pendiente"],[35,22,22,22,22],[...gastosPorCategoria.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([category,v])=>[category,v.original,v.efectivo,v.neto,v.saldo]),[],[2,3,4,5]);
     addSheet("Gastos anulados","GASTOS ANULADOS - HISTORIAL",["ID","Fecha del gasto","Fecha de anulación","Categoría","Moneda","Importe original","Motivo"],[14,18,20,30,12,20,52],gastosReporte.filter(g=>dentro(g.fecha,inicio,fin)&&g.anuladoEn).map(g=>[g.id,g.fecha,g.anuladoEn,g.categoriaNombreRegistrado,g.moneda,g.monto.toNumber(),g.motivoAnulacion??""]),[2,3],[6]);
-    addSheet("Rentabilidad PEN","RENTABILIDAD ESTIMADA POR PRODUCTO",["Producto","Unidades","Ingreso asignado PEN","Costo actual estimado PEN","Margen estimado PEN","Nota"],[36,14,22,26,22,56],rentables.map(([name,data])=>[name,data.cantidad,data.ingreso,data.sinCosto?null:data.costo,data.sinCosto?null:data.ingreso-data.costo,data.sinCosto?"Falta costo de referencia":"Usa Producto.precioCompra actual; no es costo histórico ni utilidad contable."]),[],[3,4,5]);
-    const topClients=mejoresClientes.map(([name,data])=>[name,data.ventas,data.total]);
-    const topProducts=mejoresProductos.map(([name,data])=>[name,data.unidades,data.ventas]);
-    addSheet("Mejores clientes","PRINCIPALES CLIENTES - PEN",["Cliente","Ventas","Importe PEN"],[44,16,22],topClients,[],[3]);
-    addSheet("Productos vendidos","PRODUCTOS MÁS VENDIDOS",["Producto","Unidades","Líneas de venta"],[44,18,22],topProducts);
+    addSheet("Rentabilidad PEN","RENTABILIDAD ESTIMADA POR PRODUCTO",["Producto","Código","Unidades","Ingreso asignado PEN","Costo actual estimado PEN","Margen estimado PEN","Nota"],[36,18,14,22,26,22,56],rentables.map(data=>[data.nombre,data.codigo,data.cantidad,data.ingreso,data.sinCosto?null:data.costo,data.sinCosto?null:data.ingreso-data.costo,data.sinCosto?"Falta costo de referencia":"Usa Producto.precioCompra actual; no es costo histórico ni utilidad contable."]),[],[4,5,6]);
+    for(const moneda of ["PEN","USD"] as const){
+      const clientesRows=mejoresClientes[moneda].map(cliente=>[cliente.id,cliente.nombre,cliente.documento??"",cliente[moneda==="PEN"?"ventasPEN":"ventasUSD"],cliente[moneda]]);
+      addSheet(`Clientes ${moneda}`,`CLIENTES DESTACADOS - ${moneda}`,["ID cliente","Nombre o razón social","Documento","N.º ventas","Importe"],[16,44,20,14,22],clientesRows,[],[5]);
+    }
+    const topProducts=mejoresProductos.map(producto=>[producto.id,producto.codigo,producto.nombre,producto.unidades,producto.ventas]);
+    addSheet("Productos vendidos","PRODUCTOS MÁS VENDIDOS",["ID producto","Código","Producto","Unidades","Líneas de venta"],[16,18,44,18,22],topProducts);
     const xlsx=await workbook.xlsx.writeBuffer();
     return new Response(new Uint8Array(xlsx),{headers:{"Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","Content-Disposition":`attachment; filename="BORSUAS-reporte-${mes}.xlsx"`,"Cache-Control":"private, no-store"}});
   }
   const pdf=await PDFDocument.create();
+  const logotipo=await cargarLogotipoPdf(pdf);
   const regular=await pdf.embedFont(StandardFonts.Helvetica);
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold);
-  const logo=await cargarLogo(pdf,empresa?.logoLocal);
   const W=595.28,H=841.89,M=40,BOTTOM=64;
   const navy=rgb(0.055,0.16,0.29),green=rgb(0.04,0.48,0.34),ink=rgb(0.12,0.17,0.23),muted=rgb(0.40,0.46,0.53),pale=rgb(0.95,0.97,0.99),white=rgb(1,1,1);
   let page:PDFPage=pdf.addPage([W,H]);
   const pages:PDFPage[]=[page];
-  let pos=H-140;
+  let pos=H-INICIO_CONTENIDO_PDF;
   const print=(value:string,x:number,y:number,font=regular,size=8,color=ink,maxWidth?:number)=>page.drawText(maxWidth?ajustarTexto(value,font,size,maxWidth):textoSeguro(value),{x,y,font,size,color});
   const printRight=(value:string,right:number,y:number,font=regular,size=8,color=ink)=>{const valueSafe=textoSeguro(value);print(valueSafe,right-font.widthOfTextAtSize(valueSafe,size),y,font,size,color);};
   const header=(target:PDFPage,continuation:boolean)=>{
-    target.drawRectangle({x:0,y:H-116,width:W,height:116,color:navy});
-    target.drawRectangle({x:0,y:H-120,width:W,height:4,color:green});
-    const nameX=logo?M+68:M;
-    if(logo){const scale=Math.min(52/logo.width,58/logo.height);const width=logo.width*scale;const height=logo.height*scale;target.drawImage(logo,{x:M,y:H-88+(58-height)/2,width,height});}
-    const company=empresa?.nombreComercial||empresa?.razonSocial;
-    if(company)target.drawText(ajustarTexto(company,bold,12,300-(nameX-M)),{x:nameX,y:H-39,font:bold,size:12,color:white});
-    if(!continuation){
-      const details=[
-        empresa?.razonSocial&&empresa?.nombreComercial?`Raz\u00F3n social: ${empresa.razonSocial}`:null,
-        empresa?.ruc?`RUC: ${empresa.ruc}`:null,empresa?.direccionFiscal,
-        [empresa?.telefono,empresa?.correo].filter(Boolean).join(" | ")||null,
-      ].filter((v):v is string=>Boolean(v));
-      details.slice(0,4).forEach((v,i)=>target.drawText(ajustarTexto(v,regular,7.2,300-(nameX-M)),{x:nameX,y:H-56-i*12,font:regular,size:7.2,color:rgb(0.87,0.92,0.96)}));
-    }
-    const title=continuation?"REPORTES Y BI - CONTINUACI\u00D3N":"REPORTES Y BI";
-    const titleWidth=bold.widthOfTextAtSize(title,continuation?9:14);
-    target.drawText(title,{x:W-M-titleWidth,y:H-39,font:bold,size:continuation?9:14,color:white});
-    const code=`Per\u00EDodo ${mes}`;
-    target.drawText(code,{x:W-M-bold.widthOfTextAtSize(code,9),y:H-59,font:bold,size:9,color:rgb(0.87,0.94,1)});
-    if(continuation){const sub="Detalle del informe";target.drawText(sub,{x:W-M-regular.widthOfTextAtSize(sub,7.5),y:H-76,font:regular,size:7.5,color:rgb(0.87,0.94,1)});}
+    dibujarEncabezadoPdf({
+      pagina: target, logotipo, ancho: W, alto: H, margen: M, regular, negrita: bold, empresa,
+      titulo: continuation ? "REPORTES Y BI - CONTINUACION" : "REPORTES Y BI",
+      periodo: `Periodo ${mes}`,
+      detalle: continuation ? "Detalle del informe" : undefined,
+    });
   };
-  const newPage=()=>{page=pdf.addPage([W,H]);pages.push(page);header(page,pages.length>1);pos=H-140;};
+  const newPage=()=>{page=pdf.addPage([W,H]);pages.push(page);header(page,pages.length>1);pos=H-INICIO_CONTENIDO_PDF;};
   header(page,false);
   const fechaGeneracion=new Intl.DateTimeFormat("es-PE",{dateStyle:"medium",timeStyle:"short",timeZone:"America/Lima"}).format(new Date());
-  const periodo=new Intl.DateTimeFormat("es-PE",{month:"long",year:"numeric",timeZone:"UTC"}).format(inicio);
+  const periodo=new Intl.DateTimeFormat("es-PE",{month:"long",year:"numeric",timeZone:"America/Lima"}).format(inicio);
   print(`Informe gerencial - ${periodo}`,M,pos,bold,14,navy);pos-=16;
   print(`Generado: ${fechaGeneracion} (hora de Per\u00FA) | Filtro: mes ${mes}`,M,pos,regular,8,muted);pos-=23;
 
   const cardGap=8,cardWidth=(W-2*M-cardGap*3)/4,cardHeight=59;
   const cards:[string,string,string][]=[
-    ["Ventas emitidas - PEN",dinero(ventasMes),`${vm.length} ventas`],
-    ["Cobros registrados - PEN",dinero(cobrosMes),`${pm.length} pagos`],
+    ["Ventas emitidas - PEN",dinero(ventasMes.PEN,"PEN"),`${vm.filter(v=>v.moneda==="PEN").length} ventas`],
+    ["Ventas emitidas - USD",dinero(ventasMes.USD,"USD"),`${vm.filter(v=>v.moneda==="USD").length} ventas`],
+    ["Cobros registrados - PEN",dinero(cobrosMes.PEN,"PEN"),`${pm.filter(p=>p.venta.moneda==="PEN").length} pagos`],
+    ["Cobros registrados - USD",dinero(cobrosMes.USD,"USD"),`${pm.filter(p=>p.venta.moneda==="USD").length} pagos`],
     ["Gasto efectivo - PEN",dineroGasto("PEN",resumenMes.PEN.efectivo),`${resumenMes.PEN.cantidad} gastos activos`],
     ["Gasto efectivo - USD",dineroGasto("USD",resumenMes.USD.efectivo),`${resumenMes.USD.cantidad} gastos activos`],
     ["Cuentas por cobrar - PEN",dinero(Number(cuentasAbiertas._sum.saldoPendiente??0)),`${cuentasAbiertas._count.id} ventas con saldo`],
-    ["Saldo ventas del mes - PEN",dinero(total(vm.map(v=>Number(v.saldoPendiente)))),"Saldo actual de ventas del per\u00EDodo"],
+    ["Saldo ventas del mes - PEN",dinero(total(vm.filter(v=>v.moneda==="PEN").map(v=>Number(v.saldoPendiente))),"PEN"),"Saldo actual de ventas PEN del período"],
     ["Entregas confirmadas",String(despachos.filter(d=>d.estado==="ENTREGADO"&&d.entregadoEn&&d.entregadoEn>=inicio&&d.entregadoEn<fin).length),"Durante el mes"],
     ["Productos activos",String(productosActivos),"Cat\u00E1logo activo"],
   ];
+  const filasTarjetas=Math.ceil(cards.length/4);
   for(const [i,card] of cards.entries()){
-    if(i===4){pos-=cardHeight+10;}
-    const row=i<4?0:1,col=i%4,x=M+col*(cardWidth+cardGap),y=pos-row*(cardHeight+10)-cardHeight;
+    const row=Math.floor(i/4),col=i%4,x=M+col*(cardWidth+cardGap),y=pos-row*(cardHeight+10)-cardHeight;
     page.drawRectangle({x,y,width:cardWidth,height:cardHeight,color:white,borderColor:rgb(0.84,0.88,0.92),borderWidth:0.8});
     page.drawRectangle({x,y:y+cardHeight-3,width:cardWidth,height:3,color:i%4===2||i%4===3?green:navy});
     print(card[0],x+8,y+cardHeight-17,bold,6.8,muted,cardWidth-16);
     print(card[1],x+8,y+cardHeight-34,bold,10,navy,cardWidth-16);
     print(card[2],x+8,y+7,regular,6.3,muted,cardWidth-16);
   }
-  pos-=2*cardHeight+25;
+  pos-=filasTarjetas*(cardHeight+10)+15;
 
   const section=(title:string,subtitle?:string)=>{
     if(pos<105)newPage();
@@ -347,47 +358,45 @@ export async function GET(req: NextRequest) {
     pos-=9;
   };
 
-  section("Comparaci\u00F3n mensual","Ventas y cobros en PEN; no se mezclan con gastos ni con saldos de otras monedas.");
-  table(["Indicador","Mes actual","Mes anterior","Variaci\u00F3n"],comparativo.map(([name,current,previous])=>[name,dinero(current),dinero(previous),variacion(current,previous)]),[170,112,112,121]);
+  section("Comparaci\u00F3n mensual","Ventas emitidas y cobros efectivos separados por moneda.");
+  table(["Indicador","Mes actual","Mes anterior","Variaci\u00F3n"],comparativo.map(item=>[item.nombre,dinero(item.actual,item.moneda),dinero(item.anterior,item.moneda),variacion(item.actual,item.anterior)]),[170,112,112,121]);
 
-  const meses=Array.from({length:6},(_,i)=>new Date(Date.UTC(y,m-6+i,1)));
-  const evolucion=meses.map(date=>{
-    const yy=date.getUTCFullYear(),mm=date.getUTCMonth();
-    const same=(d:Date)=>d.getUTCFullYear()===yy&&d.getUTCMonth()===mm;
-    const sales=total(ventas.filter(v=>same(v.fecha)).map(v=>Number(v.importeTotal)));
-    const collections=total(pagos.filter(p=>same(p.fecha)).map(p=>Number(p.monto)));
-    const expenses=resumirGastos(gastosReporte.filter(g=>same(g.fecha)));
-    return {label:new Intl.DateTimeFormat("es-PE",{month:"short",timeZone:"UTC"}).format(date),sales,collections,expenses};
-  });
-  section("Evoluci\u00F3n de ventas y cobros - PEN","Seis meses terminando en el per\u00EDodo seleccionado. Los cobros pueden corresponder a ventas de otros meses.");
-  const chartHeight=91,chartBase=pos-chartHeight,maxSales=Math.max(1,...evolucion.flatMap(v=>[v.sales,v.collections]));
-  page.drawLine({start:{x:M,y:chartBase},end:{x:W-M,y:chartBase},thickness:0.6,color:muted});
-  const slot=(W-2*M)/6;
-  evolucion.forEach((item,index)=>{
-    const center=M+slot*index+slot/2,bw=11;
-    const h1=item.sales/maxSales*(chartHeight-8),h2=item.collections/maxSales*(chartHeight-8);
-    page.drawRectangle({x:center-bw-1,y:chartBase,width:bw,height:h1,color:navy});
-    page.drawRectangle({x:center+1,y:chartBase,width:bw,height:h2,color:green});
-    print(item.label,center-17,chartBase-12,regular,6.3,muted,36);
-  });
-  page.drawRectangle({x:M,y:chartBase+chartHeight+5,width:8,height:8,color:navy});print("Ventas",M+12,chartBase+chartHeight+5,regular,7,muted);
-  page.drawRectangle({x:M+72,y:chartBase+chartHeight+5,width:8,height:8,color:green});print("Cobros",M+84,chartBase+chartHeight+5,regular,7,muted);
-  pos=chartBase-28;
+  section("Evoluci\u00F3n de ventas y cobros","Seis meses hasta el per\u00EDodo seleccionado. Ventas por fecha de emisi\u00F3n; cobros por fecha efectiva de pago.");
+  const chartHeight=62,chartGap=18,chartWidth=(W-2*M-chartGap)/2;
+  for(const [index,moneda] of (["PEN","USD"] as const).entries()){
+    const x=M+index*(chartWidth+chartGap),base=pos-chartHeight-19;
+    print(`Importes ${moneda}`,x,base+chartHeight+8,bold,7.5,navy,chartWidth);
+    const max=Math.max(1,...evolucion.flatMap(item=>[item.ventas[moneda],item.cobros[moneda]]));
+    page.drawLine({start:{x,y:base},end:{x:x+chartWidth,y:base},thickness:0.5,color:muted});
+    const slot=chartWidth/6;
+    evolucion.forEach((item,i)=>{
+      const center=x+slot*i+slot/2,bw=Math.min(8,slot/3);
+      page.drawRectangle({x:center-bw-1,y:base,width:bw,height:item.ventas[moneda]/max*(chartHeight-7),color:navy});
+      page.drawRectangle({x:center+1,y:base,width:bw,height:item.cobros[moneda]/max*(chartHeight-7),color:green});
+      print(item.label,center-slot/2,base-11,regular,5.8,muted,slot);
+    });
+  }
+  const chartBase=pos-chartHeight-19;
+  page.drawRectangle({x:M,y:chartBase-18,width:7,height:7,color:navy});print("Ventas emitidas",M+10,chartBase-18,regular,6.5,muted);
+  page.drawRectangle({x:M+88,y:chartBase-18,width:7,height:7,color:green});print("Cobros efectivos",M+98,chartBase-18,regular,6.5,muted);
+  pos=chartBase-31;
 
   section("Evoluci\u00F3n del gasto por moneda","Obligaciones originales y gasto efectivo de los seis meses consultados; monedas separadas.");
   table(["Mes / moneda","Original","Gasto efectivo","Neto pagado","Saldo pendiente"],evolucion.flatMap(item=>[...["PEN","USD"] as const].map(currency=>{
-    const value=item.expenses[currency];
+    const value=item.gastos[currency];
     return [`${item.label} / ${currency}`,dineroGasto(currency,value.original),dineroGasto(currency,value.efectivo),dineroGasto(currency,value.netoPagado),dineroGasto(currency,value.saldo)];
   })),[135,95,105,95,85]);
 
-  const metodoMap=new Map<string,number>();
-  for(const payment of pm)metodoMap.set(payment.metodoPago,(metodoMap.get(payment.metodoPago)??0)+Number(payment.monto));
-  section("Cobros por medio de pago - PEN");
-  table(["Medio","Monto recibido"],[...metodoMap.entries()].sort((a,b)=>b[1]-a[1]).map(([method,amount])=>[method.replaceAll("_"," "),dinero(amount)]),[325,190]);
-  section("Principales clientes - PEN","Clasificados por ventas emitidas durante el per\u00EDodo.");
-  table(["Cliente","Ventas","Importe PEN"],mejoresClientes.map(([name,data])=>[name,String(data.ventas),dinero(data.total)]),[325,65,125]);
+  section("Cobros por medio de pago","Montos agrupados por medio y moneda; corresponden a pagos registrados en el per\u00EDodo.");
+  table(["Moneda","Medio","Monto recibido"],[...(["PEN","USD"] as const).flatMap(moneda=>{
+    const metodoMap=new Map<string,number>();
+    for(const payment of pm.filter(payment=>payment.venta.moneda===moneda))metodoMap.set(payment.metodoPago,(metodoMap.get(payment.metodoPago)??0)+Number(payment.monto));
+    return [...metodoMap.entries()].sort((a,b)=>b[1]-a[1]).map(([method,amount])=>[moneda,method.replaceAll("_"," "),dinero(amount,moneda)]);
+  })],[55,270,190]);
+  section("Principales clientes","Clasificados por ventas emitidas; PEN y USD tienen rankings independientes.");
+  table(["Moneda","ID","Cliente","Ventas","Importe"],[...(["PEN","USD"] as const).flatMap(moneda=>mejoresClientes[moneda].map(cliente=>[moneda,String(cliente.id),cliente.nombre,String(cliente[moneda==="PEN"?"ventasPEN":"ventasUSD"]),dinero(cliente[moneda],moneda)]))],[48,42,245,55,125]);
   section("Productos m\u00E1s vendidos","Ordenados por unidades en ventas del per\u00EDodo.");
-  table(["Producto","Unidades","L\u00EDneas de venta"],mejoresProductos.map(([name,data])=>[name,String(data.unidades),String(data.ventas)]),[325,95,95]);
+  table(["ID","C\u00F3digo","Producto","Unidades","L\u00EDneas de venta"],mejoresProductos.map(producto=>[String(producto.id),producto.codigo??"",producto.nombre,String(producto.unidades),String(producto.ventas)]),[45,70,235,75,90]);
 
   section("Gastos por fecha del gasto","Los importes reflejan pagos y reversiones acumulados actualmente. Devoluciones reales reducen gasto efectivo; correcciones reducen neto pagado. Anulados se excluyen de activos.");
   table(["Moneda / medida","Mes actual","Mes anterior"],[...(["PEN","USD"] as const).flatMap(currency=>{
@@ -417,15 +426,15 @@ export async function GET(req: NextRequest) {
   table(["Indicador","Cantidad"],[["Pendientes en rutas del mes",String(enRutaMes.filter(d=>d.estado==="PENDIENTE").length)],["En ruta",String(enRutaMes.filter(d=>d.estado==="EN_RUTA").length)],["Reprogramados",String(enRutaMes.filter(d=>d.estado==="REPROGRAMADO").length)],["Entregados durante el mes",String(entregadosMes.length)]],[350,165]);
 
   section("Rentabilidad estimada por producto","Ingreso distribuido por l\u00EDnea menos el precioCompra de referencia actual. No representa costo hist\u00F3rico de lote ni utilidad contable.");
-  table(["Producto","Unidades","Ingreso asignado PEN","Costo estimado PEN","Margen estimado PEN"],rentables.map(([name,d])=>[name,String(d.cantidad),dinero(d.ingreso),d.sinCosto?"No disponible":dinero(d.costo),d.sinCosto?"Sin c\u00E1lculo":dinero(d.ingreso-d.costo)]),[170,55,100,100,111]);
+  table(["Producto","Unidades","Ingreso asignado PEN","Costo estimado PEN","Margen estimado PEN"],rentables.map(d=>[`${d.nombre} (${d.codigo??d.id})`,String(d.cantidad),dinero(d.ingreso,"PEN"),d.sinCosto?"No disponible":dinero(d.costo,"PEN"),d.sinCosto?"Sin c\u00E1lculo":dinero(d.ingreso-d.costo,"PEN")]),[170,55,100,100,111]);
 
   section("Detalle de gastos activos","El importe original es la obligaci\u00F3n registrada; el gasto efectivo descuenta devoluciones reales.");
   table(["ID / fecha","Categor\u00EDa","Moneda","Original","Efectivo","Neto pagado","Saldo"],gastosReporte.filter(g=>dentro(g.fecha,inicio,fin)&&!g.anuladoEn).map(g=>{const calc=calcularGastoReporte(g);return [`#${g.id} / ${g.fecha.toLocaleDateString("es-PE",{timeZone:"America/Lima"})}`,g.categoriaNombreRegistrado,g.moneda,g.monto.toFixed(2),calc.efectivo.toFixed(2),calc.netoPagado.toFixed(2),calc.saldo.toFixed(2)];}),[86,102,47,70,70,70,70]);
   section("Historial de gastos anulados","Se conservan para consulta hist\u00F3rica y no se incluyen en totales activos.");
   table(["ID / fecha","Categor\u00EDa","Moneda","Importe original","Anulado el","Motivo"],gastosReporte.filter(g=>dentro(g.fecha,inicio,fin)&&g.anuladoEn).map(g=>[`#${g.id} / ${g.fecha.toLocaleDateString("es-PE",{timeZone:"America/Lima"})}`,g.categoriaNombreRegistrado,g.moneda,g.monto.toFixed(2),g.anuladoEn?.toLocaleDateString("es-PE",{timeZone:"America/Lima"})??"",g.motivoAnulacion??"Sin motivo"]),[84,105,45,82,80,119]);
 
-  section("Ventas emitidas del per\u00EDodo","Importes en PEN; se excluyen ventas anuladas.");
-  table(["Venta / fecha","Cliente","Estado","Total PEN","Saldo actual"],vm.map(v=>[`VEN-${String(v.id).padStart(5,"0")} / ${v.fecha.toLocaleDateString("es-PE",{timeZone:"America/Lima"})}`,v.cliente.razonSocial,v.estado.replaceAll("_"," "),dinero(Number(v.importeTotal)),dinero(Number(v.saldoPendiente))]),[120,150,91,77,77]);
+  section("Ventas emitidas del per\u00EDodo","Se excluyen ventas anuladas. Los saldos representan la situaci\u00F3n actual de cada venta.");
+  table(["Venta / fecha","Cliente","Estado","Moneda","Total","Saldo actual"],vm.map(v=>[`VEN-${String(v.id).padStart(5,"0")} / ${fechaISOPeru(v.fecha)}`,v.cliente.razonSocial,v.estado.replaceAll("_"," "),v.moneda,dinero(Number(v.importeTotal),v.moneda),dinero(Number(v.saldoPendiente),v.moneda)]),[102,130,85,48,75,75]);
 
   const footer=empresa?.pieDocumento?.trim()||"Reporte interno generado por Borsuas ERP.";
   pages.forEach((target,index)=>{

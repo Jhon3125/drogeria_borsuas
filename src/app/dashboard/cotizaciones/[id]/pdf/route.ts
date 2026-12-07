@@ -1,12 +1,10 @@
-import { existsSync, realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFPage, type PDFFont } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFPage, type PDFFont } from "pdf-lib";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { obtenerConfiguracionEmpresa } from "@/lib/configuracion/empresa";
 import { ROLES_COMERCIAL } from "@/lib/comercial-roles";
+import { cargarLogotipoPdf, dibujarEncabezadoPdf, INICIO_CONTENIDO_PDF } from "@/lib/documentos/encabezado-pdf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +15,6 @@ const MUTED = rgb(0.40, 0.46, 0.53);
 const PALE = rgb(0.95, 0.97, 0.99);
 const GREEN = rgb(0.04, 0.48, 0.34);
 const LIGHT_GREEN = rgb(0.91, 0.97, 0.94);
-const WHITE = rgb(1, 1, 1);
 const WIDTH = 595.28;
 const HEIGHT = 841.89;
 const MARGIN = 40;
@@ -61,31 +58,6 @@ function splitLines(value: string, font: PDFFont, size: number, maxWidth: number
 function fechaPE(fecha: Date, zona = "America/Lima") {
   return new Intl.DateTimeFormat("es-PE", { timeZone: zona, day: "2-digit", month: "2-digit", year: "numeric" }).format(fecha);
 }
-function rutaPublicaValida(ruta: string) {
-  if (!ruta.startsWith("/") || ruta.startsWith("//") || ruta.includes("\\") || /[?#]/.test(ruta)) return null;
-  const raiz = resolve(process.cwd(), "public");
-  const archivo = resolve(raiz, `.${ruta}`);
-  if (!existsSync(archivo)) return null;
-  const real = realpathSync(archivo);
-  const relativa = relative(raiz, real);
-  if (!relativa || isAbsolute(relativa) || relativa === ".." || relativa.startsWith(`..${sep}`)) return null;
-  return { archivo: real, extension: extname(real).toLowerCase() };
-}
-async function cargarLogotipo(pdf: PDFDocument, ruta: string | null | undefined): Promise<PDFImage | null> {
-  if (!ruta) return null;
-  try {
-    const local = rutaPublicaValida(ruta);
-    if (!local) return null;
-    const bytes = await readFile(local.archivo);
-    if (local.extension === ".png") return await pdf.embedPng(bytes);
-    if (local.extension === ".jpg" || local.extension === ".jpeg") return await pdf.embedJpg(bytes);
-    // pdf-lib no convierte SVG; se conserva el nombre corporativo como alternativa tipográfica.
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export async function GET(_request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user) return new NextResponse("No autenticado", { status: 401 });
@@ -113,9 +85,9 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
   const numeroCotizacion = `COT-${String(cotizacion.id).padStart(5, "0")}`;
   const versionCotizacion = cotizacion.version;
   const pdf = await PDFDocument.create();
+  const logotipo = await cargarLogotipoPdf(pdf);
   pdf.setTitle(`Cotización ${numeroCotizacion}`);
   if (empresa?.razonSocial || empresa?.nombreComercial) pdf.setAuthor(empresa.nombreComercial || empresa.razonSocial || "");
-  const logo = await cargarLogotipo(pdf, empresa?.logoLocal);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const emision = fechaPE(cotizacion.fecha);
@@ -126,38 +98,19 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
   let y = 0;
 
   function encabezado(p: PDFPage, continuacion: boolean) {
-    p.drawRectangle({ x: 0, y: HEIGHT - 120, width: WIDTH, height: 120, color: BLUE });
-    p.drawRectangle({ x: 0, y: HEIGHT - 124, width: WIDTH, height: 4, color: GREEN });
-    const logoX = MARGIN;
-    const nombreX = logo ? MARGIN + 73 : MARGIN;
-    if (logo) {
-      const escala = Math.min(58 / logo.width, 62 / logo.height);
-      const ancho = logo.width * escala;
-      const alto = logo.height * escala;
-      p.drawImage(logo, { x: logoX, y: HEIGHT - 92 + (62 - alto) / 2, width: ancho, height: alto });
-    }
-    const nombre = empresa?.nombreComercial || empresa?.razonSocial;
-    if (nombre) text(p, nombre, nombreX, HEIGHT - 43, bold, 14, WHITE, 292 - (nombreX - MARGIN));
-    if (!continuacion) {
-      const detalleEmpresa = [
-        empresa?.razonSocial && empresa?.nombreComercial ? `Razón social: ${empresa.razonSocial}` : null,
-        empresa?.ruc ? `RUC: ${empresa.ruc}` : null,
-        empresa?.direccionFiscal,
-        [empresa?.telefono, empresa?.correo].filter(Boolean).join(" · ") || null,
-      ].filter((value): value is string => Boolean(value));
-      detalleEmpresa.slice(0, 3).forEach((value, index) => text(p, value, nombreX, HEIGHT - 61 - index * 13, regular, 8, rgb(0.87, 0.92, 0.96), 305 - (nombreX - MARGIN)));
-    }
-    const titulo = continuacion ? "COTIZACI\u00D3N - CONTINUACI\u00D3N" : "COTIZACI\u00D3N";
-    right(p, titulo, WIDTH - MARGIN, HEIGHT - 39, bold, continuacion ? 11 : 17, WHITE);
-    right(p, numeroCotizacion, WIDTH - MARGIN, HEIGHT - 60, bold, 11, rgb(0.87, 0.94, 1));
-    right(p, `Versión ${versionCotizacion}`, WIDTH - MARGIN, HEIGHT - 78, regular, 8, rgb(0.87, 0.94, 1));
-    if (continuacion) right(p, "Detalle de productos", WIDTH - MARGIN, HEIGHT - 96, regular, 8, rgb(0.87, 0.94, 1));
+    dibujarEncabezadoPdf({
+      pagina: p, logotipo, ancho: WIDTH, alto: HEIGHT, margen: MARGIN, regular, negrita: bold, empresa,
+      titulo: continuacion ? "COTIZACION - CONTINUACION" : "COTIZACION",
+      referencia: `${numeroCotizacion} - Version ${versionCotizacion}`,
+      periodo: `Emision ${emision}${vigencia ? ` - Vigencia ${vigencia}` : ""}`,
+      detalle: continuacion ? "Detalle de productos" : undefined,
+    });
   }
   function nuevaPagina(conTabla: boolean) {
     page = pdf.addPage([WIDTH, HEIGHT]);
     paginas.push(page);
     encabezado(page, true);
-    y = HEIGHT - 145;
+    y = HEIGHT - INICIO_CONTENIDO_PDF;
     if (conTabla) encabezadoTabla();
   }
   function encabezadoTabla() {
@@ -185,7 +138,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
     `Moneda: ${moneda}`,
   ].filter((item): item is string => Boolean(item));
   const altoTarjeta = Math.max(108, 37 + Math.max(clienteLineas.length, meta.length) * 13);
-  const topTarjeta = HEIGHT - 140;
+  const topTarjeta = HEIGHT - INICIO_CONTENIDO_PDF;
   const baseTarjeta = topTarjeta - altoTarjeta;
   page.drawRectangle({ x: MARGIN, y: baseTarjeta, width: 333, height: altoTarjeta, color: PALE });
   page.drawRectangle({ x: 383, y: baseTarjeta, width: WIDTH - MARGIN - 383, height: altoTarjeta, color: PALE });

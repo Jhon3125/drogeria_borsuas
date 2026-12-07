@@ -1,9 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Maximize2, MessageCircle, X } from "lucide-react";
-import { ContenedorChat } from "@/components/ia/contenedor-chat";
+
+const ContenedorChat = dynamic(
+  () => import("@/components/ia/contenedor-chat").then((modulo) => modulo.ContenedorChat),
+  {
+    ssr: false,
+    loading: () => (
+      <div role="status" aria-label="Cargando asistente" className="flex h-full min-h-0 flex-col gap-4 p-4">
+        <div className="h-10 w-40 animate-pulse rounded-lg bg-slate-100" />
+        <div className="min-h-0 flex-1 animate-pulse rounded-xl bg-slate-50" />
+        <span className="sr-only">Cargando asistente...</span>
+      </div>
+    ),
+  },
+);
 
 const SELECTOR_SUPERPUESTAS = [
   'dialog[open]',

@@ -72,33 +72,28 @@ export async function ComprobanteEntregaDocumento({
       `}</style>
       <main className="comprobante-entrega mx-auto min-h-screen max-w-4xl space-y-6 bg-white p-6 text-slate-900 shadow-sm sm:p-8 print:max-w-none print:p-0 print:shadow-none">
         <header className="overflow-hidden rounded-xl border border-slate-200 print:rounded-none">
-          <div className="flex flex-wrap items-center justify-between gap-5 bg-[#123E70] p-5 text-white sm:p-6">
-            <div className="flex min-w-0 items-center gap-4">
-              {empresa?.logoLocal && (
-                <img
-                  src={empresa.logoLocal}
-                  alt={empresa.nombreComercial || empresa.razonSocial || "Logotipo empresarial"}
-                  className="max-h-16 max-w-32 rounded bg-white object-contain p-1.5"
-                />
-              )}
-              <div className="min-w-0">
-                {(empresa?.nombreComercial || empresa?.razonSocial) && (
-                  <p className="truncate text-lg font-bold">
-                    {empresa.nombreComercial || empresa.razonSocial}
-                  </p>
-                )}
-                <div className="mt-1 space-y-0.5 text-xs text-blue-100">
-                  {datosEmpresa.map((dato, index) => (
-                    <p key={`${index}-${dato}`} className="break-words">{dato}</p>
-                  ))}
-                </div>
-              </div>
+          <div className="grid grid-cols-2 items-center gap-3 bg-[#123E70] px-4 py-4 text-white sm:grid-cols-[minmax(145px,0.9fr)_minmax(0,1.5fr)_minmax(170px,1.2fr)] sm:gap-4 sm:px-6">
+            <div className="col-start-1 row-start-1 flex min-w-0 items-center">
+              <img
+                src="/branding/borsuas-logo.svg"
+                alt="Borsuas E.I.R.L."
+                width={900}
+                height={220}
+                className="h-auto w-40 max-w-full shrink-0 object-contain"
+              />
             </div>
-            <div className="sm:text-right">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">
+            <div className="col-span-2 row-start-2 min-w-0 space-y-0.5 text-[11px] leading-4 text-blue-100 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+              {datosEmpresa.map((dato, index) => (
+                <p key={`${index}-${dato}`} className={`break-words ${index === 0 ? "font-semibold text-white" : ""}`}>
+                  {dato}
+                </p>
+              ))}
+            </div>
+            <div className="col-start-2 row-start-1 flex min-w-0 flex-col justify-center text-right sm:col-start-3">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
                 Documento operativo
               </p>
-              <h1 className="mt-1 text-xl font-bold sm:text-2xl">Comprobante de entrega</h1>
+              <h1 className="mt-1 text-lg font-bold leading-tight sm:text-xl">Comprobante de entrega</h1>
               <p className="mt-1 text-sm text-blue-100">DES-{String(despacho.id).padStart(5, "0")}</p>
             </div>
           </div>
