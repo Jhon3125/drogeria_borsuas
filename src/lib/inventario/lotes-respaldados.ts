@@ -45,6 +45,7 @@ export async function consultarInventarioRespaldado(
         select: {
           id: true,
           numeroLote: true,
+          fechaIngreso: true,
           fechaVencimiento: true,
           cantidadInicial: true,
           cantidadDisponible: true,

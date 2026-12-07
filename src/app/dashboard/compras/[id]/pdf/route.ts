@@ -1,13 +1,11 @@
-import { existsSync, realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { auth } from "@/auth";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { obtenerConfiguracionEmpresa } from "@/lib/configuracion/empresa";
 import { ROLES_COMPRAS_LECTURA } from "@/lib/compras-roles";
+import { cargarLogotipoPdf, dibujarEncabezadoPdf, INICIO_CONTENIDO_PDF } from "@/lib/documentos/encabezado-pdf";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +19,6 @@ const GREEN = rgb(0.04, 0.48, 0.34);
 const INK = rgb(0.12, 0.17, 0.23);
 const MUTED = rgb(0.40, 0.46, 0.53);
 const PALE = rgb(0.95, 0.97, 0.99);
-const WHITE = rgb(1, 1, 1);
 
 function safe(value: string) {
   return value.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim()
@@ -70,31 +67,6 @@ function fechaPeru(value: Date | null) {
   return new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", day: "2-digit", month: "long", year: "numeric" }).format(value);
 }
 
-function rutaPublicaValida(ruta: string) {
-  if (!ruta.startsWith("/") || ruta.startsWith("//") || ruta.includes("\\") || /[?#]/.test(ruta)) return null;
-  const publicRoot = resolve(process.cwd(), "public");
-  const candidate = resolve(publicRoot, `.${ruta}`);
-  if (!existsSync(candidate)) return null;
-  const real = realpathSync(candidate);
-  const inside = relative(publicRoot, real);
-  if (!inside || isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`)) return null;
-  return { file: real, extension: extname(real).toLowerCase() };
-}
-
-async function cargarLogo(pdf: PDFDocument, ruta: string | null | undefined): Promise<PDFImage | null> {
-  if (!ruta) return null;
-  try {
-    const local = rutaPublicaValida(ruta);
-    if (!local) return null;
-    const bytes = await readFile(local.file);
-    if (local.extension === ".png") return await pdf.embedPng(bytes);
-    if ([".jpg", ".jpeg"].includes(local.extension)) return await pdf.embedJpg(bytes);
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 export async function GET(_request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user) return new NextResponse("No autenticado", { status: 401 });
@@ -123,10 +95,11 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
 
   const empresa = await obtenerConfiguracionEmpresa();
   const pdf = await PDFDocument.create();
+  const logotipo = await cargarLogotipoPdf(pdf);
   const codigo = `OC-${String(compra.id).padStart(5, "0")}`;
   pdf.setTitle(`Orden de compra ${codigo}`);
   if (empresa?.razonSocial || empresa?.nombreComercial) pdf.setAuthor(empresa.nombreComercial || empresa.razonSocial || "");
-  const logo = await cargarLogo(pdf, empresa?.logoLocal);
+  const fechaEmision = fechaPeru(compra.fecha);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   let page = pdf.addPage([WIDTH, HEIGHT]);
@@ -134,31 +107,14 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
   let y = 0;
 
   function header(target: PDFPage, continuation: boolean) {
-    target.drawRectangle({ x: 0, y: HEIGHT - 120, width: WIDTH, height: 120, color: NAVY });
-    target.drawRectangle({ x: 0, y: HEIGHT - 124, width: WIDTH, height: 4, color: GREEN });
-    const nameX = logo ? MARGIN + 70 : MARGIN;
-    if (logo) {
-      const scale = Math.min(54 / logo.width, 62 / logo.height);
-      const width = logo.width * scale;
-      const height = logo.height * scale;
-      target.drawImage(logo, { x: MARGIN, y: HEIGHT - 91 + (62 - height) / 2, width, height });
-    }
-    const companyName = empresa?.nombreComercial || empresa?.razonSocial;
-    if (companyName) draw(target, companyName, nameX, HEIGHT - 41, bold, 13, WHITE, 300 - (nameX - MARGIN));
-    if (!continuation) {
-      const details = [
-        empresa?.razonSocial && empresa?.nombreComercial ? `Raz\u00F3n social: ${empresa.razonSocial}` : null,
-        empresa?.ruc ? `RUC: ${empresa.ruc}` : null,
-        empresa?.direccionFiscal,
-        [empresa?.telefono, empresa?.correo].filter(Boolean).join(" | ") || null,
-      ].filter((value): value is string => Boolean(value));
-      details.slice(0, 4).forEach((value, index) => draw(target, value, nameX, HEIGHT - 60 - index * 13, regular, 7.5, rgb(0.87, 0.92, 0.96), 300 - (nameX - MARGIN)));
-    }
-    drawRight(target, continuation ? "ORDEN DE COMPRA - CONTINUACION" : "ORDEN DE COMPRA", WIDTH - MARGIN, HEIGHT - 40, bold, continuation ? 10 : 14, WHITE);
-    drawRight(target, codigo, WIDTH - MARGIN, HEIGHT - 62, bold, 11, rgb(0.87, 0.94, 1));
-    if (continuation) drawRight(target, "Detalle de productos", WIDTH - MARGIN, HEIGHT - 83, regular, 8, rgb(0.87, 0.94, 1));
+    dibujarEncabezadoPdf({
+      pagina: target, logotipo, ancho: WIDTH, alto: HEIGHT, margen: MARGIN, regular, negrita: bold, empresa,
+      titulo: continuation ? "ORDEN DE COMPRA - CONTINUACION" : "ORDEN DE COMPRA",
+      referencia: codigo,
+      periodo: `Emision ${fechaEmision}`,
+      detalle: continuation ? "Detalle de productos" : undefined,
+    });
   }
-
   function tableHeader() {
     const top = y;
     page.drawRectangle({ x: MARGIN, y: top - 23, width: WIDTH - 2 * MARGIN, height: 28, color: PALE });
@@ -172,12 +128,12 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
     page = pdf.addPage([WIDTH, HEIGHT]);
     pages.push(page);
     header(page, true);
-    y = HEIGHT - 145;
+    y = HEIGHT - INICIO_CONTENIDO_PDF;
     if (withTable) tableHeader();
   }
 
   header(page, false);
-  const infoTop = HEIGHT - 142;
+  const infoTop = HEIGHT - INICIO_CONTENIDO_PDF;
   const infoHeight = 132;
   page.drawRectangle({ x: MARGIN, y: infoTop - infoHeight, width: 250, height: infoHeight, color: PALE });
   page.drawRectangle({ x: 300, y: infoTop - infoHeight, width: WIDTH - MARGIN - 300, height: infoHeight, color: PALE });

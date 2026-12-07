@@ -118,7 +118,7 @@ export async function crearGasto(_previo: ResultadoGasto, formulario: FormData):
 
         const creadoId = await prisma.$transaction(async (tx) => {
             if (pagoInicial && claveIdempotencia && pagoMonto && medioPago && pagoFecha) {
-                await tx.$queryRaw`SELECT pg_advisory_xact_lock(847203, hashtext(${claveIdempotencia}))`;
+                await tx.$queryRaw`WITH bloqueo AS MATERIALIZED (SELECT pg_advisory_xact_lock(847203, hashtext(${claveIdempotencia}))) SELECT 1::int AS bloqueado FROM bloqueo`;
                 const pagoPreexistente = await tx.pagoGasto.findUnique({
                     where: { claveIdempotencia },
                     include: { gasto: { select: { id: true, categoriaId: true, monto: true, moneda: true, fecha: true, fechaVencimiento: true, proveedorId: true, descripcion: true, tipoComprobante: true, numeroComprobante: true } } },
@@ -197,7 +197,7 @@ export async function registrarPagoGasto(_previo: ResultadoGasto, formulario: Fo
         if (referencia.length > 150) throw new ErrorNegocio("La referencia no puede superar 150 caracteres.");
         intento = { gastoId, monto, medioPago, fecha, clave: claveIdempotencia, referencia };
         await prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT pg_advisory_xact_lock(847203, hashtext(${claveIdempotencia}))`;
+            await tx.$queryRaw`WITH bloqueo AS MATERIALIZED (SELECT pg_advisory_xact_lock(847203, hashtext(${claveIdempotencia}))) SELECT 1::int AS bloqueado FROM bloqueo`;
             await tx.$queryRaw`SELECT "id" FROM "Gasto" WHERE "id" = ${gastoId} FOR UPDATE`;
             const existente = await tx.pagoGasto.findUnique({ where: { claveIdempotencia } });
             const datosPago = { gastoId, monto, medioPago, fecha, referencia: referencia || null, responsableId: usuarioId };
@@ -251,7 +251,7 @@ export async function registrarReversionGasto(_previo: ResultadoGasto, formulari
         intento = { pagoGastoId, tipo, monto, fecha, motivo, referencia, medioReintegro, clave: claveIdempotencia };
 
         const gastoId = await prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT pg_advisory_xact_lock(847203, hashtext(${claveIdempotencia}))`;
+            await tx.$queryRaw`WITH bloqueo AS MATERIALIZED (SELECT pg_advisory_xact_lock(847203, hashtext(${claveIdempotencia}))) SELECT 1::int AS bloqueado FROM bloqueo`;
             await tx.$queryRaw`SELECT "id" FROM "PagoGasto" WHERE "id" = ${pagoGastoId} FOR UPDATE`;
             const pago = await tx.pagoGasto.findUnique({ where: { id: pagoGastoId }, include: { reversiones: { select: { tipo: true, monto: true } } } });
             if (!pago) throw new ErrorNegocio("El pago original no existe.");
