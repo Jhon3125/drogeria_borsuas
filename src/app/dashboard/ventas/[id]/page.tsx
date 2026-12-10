@@ -101,7 +101,7 @@ export default async function VentaDetallePage({ params }: { params: Promise<{ i
     <section className={`${tarjeta} space-y-4`}>
       <h2 className="text-base font-bold text-[#123E70]">Resumen financiero</h2>
       <Fila nombre="Subtotal" valor={fmt(venta.moneda, Number(venta.subtotal))} />
-      <Fila nombre="Descuento general" valor={`− ${fmt(venta.moneda, Number(venta.descuento))}`} />
+      <Fila nombre="Descuento general" valor={`ÔêÆ ${fmt(venta.moneda, Number(venta.descuento))}`} />
       <div className="border-t pt-3"><Fila nombre="Total vendido" valor={fmt(venta.moneda, Number(venta.importeTotal))} destacado /></div>
       <Fila nombre="Pagos registrados" valor={fmt(venta.moneda, pagado)} />
       <Fila nombre="Saldo calculado" valor={fmt(venta.moneda, saldoCalculado)} destacado />
@@ -141,6 +141,27 @@ export default async function VentaDetallePage({ params }: { params: Promise<{ i
     ["SUPER_ADMIN", "ADMIN"].includes(usuario.rol) &&
     venta.estado !== "ANULADA" &&
     saldoCalculado > 0;
+
+
+  const puedeProgramarRuta =
+    ["SUPER_ADMIN", "ADMIN", "ALMACEN"].includes(usuario.rol) &&
+    venta.estado !== "ANULADA" &&
+    saldoCalculado <= 0 &&
+    venta.importeTotal.greaterThan(0) &&
+    venta.detalles.length > 0 &&
+    venta.detalles.every(
+      (detalle) =>
+        detalle.asignacionesLote.reduce(
+          (total, asignacion) => total + asignacion.cantidad,
+          0
+        ) >= detalle.cantidad
+    ) &&
+    venta.despachos.every(
+      (despacho) =>
+        despacho.estado === "REPROGRAMADO" &&
+        despacho.devolucionInventarioEn !== null
+    );
+
 
   const pagos = (
     <section className={`${tarjeta} space-y-5`}>
@@ -266,6 +287,37 @@ export default async function VentaDetallePage({ params }: { params: Promise<{ i
 
   const despachos = <section className={`${tarjeta} space-y-4`}>
     <h2 className="flex items-center gap-2 font-bold text-[#123E70]"><Truck className="h-5 w-5" /> Despachos asociados</h2>
+
+    {["SUPER_ADMIN", "ADMIN", "ALMACEN"].includes(usuario.rol) && (
+      puedeProgramarRuta ? (
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-center">
+          <div>
+            <p className="font-semibold text-[#123E70]">
+              Venta lista para programación
+            </p>
+            <p className="mt-1 text-sm text-blue-800">
+              La venta está pagada y todos sus productos tienen lotes asignados.
+              Ya puedes incorporarla a una hoja de ruta.
+            </p>
+          </div>
+
+          <Link
+            href={`/dashboard/logistica/rutas?ventaId=${venta.id}`}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#123E70] px-4 text-sm font-semibold text-white transition hover:bg-[#0D315B]"
+          >
+            <Truck className="h-4 w-4" />
+            Programar ruta
+          </Link>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Para programar esta venta, verifica que esté completamente pagada,
+          tenga todos sus productos asignados a lotes y que cualquier despacho
+          anterior tenga su devolución de inventario confirmada.
+        </div>
+      )
+    )}
+
     {venta.despachos.length ? venta.despachos.map((d) => (
       <div key={d.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -307,6 +359,7 @@ export default async function VentaDetallePage({ params }: { params: Promise<{ i
       <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-medium text-slate-500">Comercial y ventas / Venta 360°</p><h1 className="mt-1 text-2xl font-bold text-[#123E70]">Venta #{String(venta.id).padStart(5, "0")}</h1><p className="mt-1 text-sm text-slate-600">{venta.cliente.razonSocial} · {fechaTexto(venta.fecha)}</p></div><span className={`rounded-full px-3 py-1.5 text-xs font-bold ${venta.estado === "COMPLETADA" ? "bg-emerald-100 text-emerald-800" : venta.estado === "ANULADA" ? "bg-rose-100 text-rose-800" : "bg-sky-100 text-sky-800"}`}>{venta.estado.replaceAll("_", " ")}</span></div>
       <div className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3"><MiniKpi nombre="Importe de venta" valor={fmt(venta.moneda, Number(venta.importeTotal))} /><MiniKpi nombre="Preparación" valor={`${cantidadAsignada} / ${cantidadVendida} uds.`} /><MiniKpi nombre="Cobranza" valor={estadoCobranza} /></div>
     </header>
+    <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">La asignación de lotes reserva existencias; la salida física debe registrarse una sola vez al iniciar el despacho.</p>
     <VistaVentaTabs resumen={resumen} lotes={productos} pagos={pagos} despachos={despachos} historial={historial} pendientes={pendientes} />
   </main>;
 }

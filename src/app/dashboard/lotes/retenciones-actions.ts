@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { exigirRol } from "@/lib/guard";
 import { prisma } from "@/lib/prisma";
+import { sincronizarAlertasStockMinimo } from "@/lib/notificaciones/sincronizar-alertas";
 
 type EstadoAccion = {
     ok?: string;
@@ -142,9 +143,34 @@ export async function registrarRetencionLote(
                 0
             );
 
-            if (retenido + cantidad > lote.cantidadDisponible) {
+            // Consultar unidades comprometidas en ventas activas.
+            const asignaciones = await tx.asignacionLoteVenta.aggregate({
+                where: {
+                    loteId,
+                    detalleVenta: {
+                        venta: {
+                            estado: {
+                                in: ["CONFIRMADA", "EN_PREPARACION"],
+                            },
+                        },
+                    },
+                },
+                _sum: {
+                    cantidad: true,
+                },
+            });
+
+            const comprometido = asignaciones._sum.cantidad ?? 0;
+
+            // Calcular las unidades que realmente pueden retenerse.
+            const disponibleParaRetener = Math.max(
+                0,
+                lote.cantidadDisponible - retenido - comprometido
+            );
+
+            if (cantidad > disponibleParaRetener) {
                 throw new Error(
-                    `No hay suficientes unidades libres. Disponibles para retener: ${Math.max(0, lote.cantidadDisponible - retenido)}.`
+                    `No hay suficientes unidades libres. Disponibles para retener: ${disponibleParaRetener}. Retenidas: ${retenido}. Comprometidas en ventas: ${comprometido}.`
                 );
             }
 
@@ -157,6 +183,7 @@ export async function registrarRetencionLote(
                     registradoPorId: usuarioId,
                 },
             });
+            await sincronizarAlertasStockMinimo(tx, [productoId]);
         }, {
             isolationLevel:
                 Prisma.TransactionIsolationLevel.Serializable,
@@ -260,6 +287,7 @@ export async function liberarRetencionLote(
                     "La retención cambió de estado. Actualiza la página."
                 );
             }
+            await sincronizarAlertasStockMinimo(tx, [productoId]);
         }, {
             isolationLevel:
                 Prisma.TransactionIsolationLevel.Serializable,

@@ -1,21 +1,45 @@
 import Link from "next/link";
 import {
-  ArrowRight, CheckCircle2, ClipboardList, CreditCard, FileText,
-  LayoutDashboard, Package, ShieldCheck, ShoppingCart, Tags, Users,
-  Wallet, AlertTriangle, type LucideIcon,
+  ArrowRight, Building2, Boxes, CarFront, ChartPie, CheckCircle2,
+  ClipboardList, CreditCard, FileCheck, FileText, History, LayoutDashboard,
+  Package, PackageSearch, Receipt, ReceiptText, Route, Scale, Settings,
+  ShieldCheck, ShoppingBasket, ShoppingCart, Sparkles, Tags, Target, Truck,
+  UserRoundCog, Users, UsersRound, Wallet, WalletCards, AlertTriangle,
+  type LucideIcon,
 } from "lucide-react";
 import { usuarioVigente } from "@/lib/guard";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/generated/prisma/client";
 import { ETIQUETA_ROL, NAVEGACION, type IconoNav } from "@/lib/navegacion";
 import type { RolUsuario } from "@/generated/prisma/enums";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { GraficoVentas, GraficoCotizaciones } from "@/components/dashboard/grafico-ventas";
 
 const ICONOS: Record<IconoNav, LucideIcon> = {
-  dashboard: LayoutDashboard, users: Users, package: Package, tags: Tags,
-  boxes: Package, building: Package, "shopping-cart": ShoppingCart,
-  "package-search": Package, "users-round": Users, "file-text": FileText,
-  wallet: Wallet, "clipboard-check": ClipboardList, columns: ClipboardList,
+  "layout-dashboard": LayoutDashboard,
+  "users-round": UsersRound,
+  target: Target,
+  "file-text": FileText,
+  "shopping-cart": ShoppingCart,
+  package: Package,
+  tags: Tags,
+  boxes: Boxes,
+  "building-2": Building2,
+  "shopping-basket": ShoppingBasket,
+  "package-search": PackageSearch,
+  truck: Truck,
+  route: Route,
+  "car-front": CarFront,
+  "wallet-cards": WalletCards,
+  "receipt-text": ReceiptText,
+  "file-check": FileCheck,
+  receipt: Receipt,
+  scale: Scale,
+  "chart-pie": ChartPie,
+  history: History,
+  sparkles: Sparkles,
+  settings: Settings,
+  "user-round-cog": UserRoundCog,
 };
 const DESCRIPCIONES: Record<string, string> = {
   "/dashboard/clientes": "Fichas y seguimiento de clientes.",
@@ -23,11 +47,24 @@ const DESCRIPCIONES: Record<string, string> = {
   "/dashboard/cotizaciones": "Cotizaciones, versiones y estados.",
   "/dashboard/ventas": "Ventas y preparación de pedidos.",
   "/dashboard/caja": "Consulta cobros y pagos recibidos.",
+  "/dashboard/cuentas-por-cobrar": "Seguimiento de saldos pendientes.",
+  "/dashboard/logistica/despachos": "Entregas, fotografías e historial.",
+  "/dashboard/logistica/rutas": "Programación de hojas de ruta.",
+  "/dashboard/reportes": "Indicadores y análisis empresarial.",
+  "/dashboard/gastos": "Registro y revisión de gastos.",
   "/dashboard/productos": "Catálogo de productos.",
   "/dashboard/inventario": "Existencias y movimientos de stock.",
   "/dashboard/compras": "Gestión de compras.",
 };
 const dinero = (n: number, moneda: "PEN" | "USD") => `${moneda === "PEN" ? "S/" : "USD"} ${n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const PARTES_MES_PERU = new Intl.DateTimeFormat("en-US", { timeZone: "America/Lima", year: "numeric", month: "numeric" });
+function mesCalendarioPeru(fecha: Date) {
+  const partes = PARTES_MES_PERU.formatToParts(fecha);
+  return {
+    anio: Number(partes.find((parte) => parte.type === "year")?.value),
+    mes: Number(partes.find((parte) => parte.type === "month")?.value),
+  };
+}
 
 export default async function DashboardPage() {
   const usuario = await usuarioVigente();
@@ -36,21 +73,31 @@ export default async function DashboardPage() {
   const catalogo = (["SUPER_ADMIN", "ADMIN", "COMPRAS", "COMERCIAL"] as RolUsuario[]).includes(rol);
   const comercial = (["SUPER_ADMIN", "ADMIN", "COMERCIAL"] as RolUsuario[]).includes(rol);
   const superAdmin = rol === "SUPER_ADMIN";
-  // Se usa UTC para definir intervalos mensuales coherentes en la consulta y el gráfico.
   const ahora = new Date();
-  const inicio = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth() - 5, 1));
+  const { anio: anioActual, mes: mesActual } = mesCalendarioPeru(ahora);
+  // Lima se mantiene en UTC-5: cada mes comienza a las 05:00 UTC del día 1.
+  const inicioMesActual = new Date(Date.UTC(anioActual, mesActual - 1, 1, 5));
+  const inicioGrafico = new Date(Date.UTC(anioActual, mesActual - 6, 1, 5));
+  const indiceMesInicial = anioActual * 12 + mesActual - 1 - 5;
   const meses = Array.from({ length: 6 }, (_, i) => {
-    const fecha = new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + i, 1));
-    return { anio: fecha.getUTCFullYear(), mes: fecha.getUTCMonth(), etiqueta: fecha.toLocaleDateString("es-PE", { month: "short", timeZone: "UTC" }), soles: 0, dolares: 0, cantidad: 0 };
+    const fecha = new Date(Date.UTC(anioActual, mesActual - 6 + i, 1, 5));
+    return { etiqueta: fecha.toLocaleDateString("es-PE", { month: "short", timeZone: "America/Lima" }), soles: 0, dolares: 0, cantidad: 0 };
   });
 
-  const [totalProductos, productosActivos, totalCategorias, totalUsuarios, totalClientes, ventas, cotizaciones, ventaTotales] = await Promise.all([
+  const [totalProductos, productosActivos, totalCategorias, totalUsuarios, totalClientes, ventas, productosVendidos, cotizaciones, ventaTotales] = await Promise.all([
     catalogo ? prisma.producto.count() : Promise.resolve(null),
     catalogo ? prisma.producto.count({ where: { estado: true } }) : Promise.resolve(null),
     catalogo ? prisma.categoria.count() : Promise.resolve(null),
     superAdmin ? prisma.usuario.count() : Promise.resolve(null),
     comercial ? prisma.cliente.count() : Promise.resolve(null),
-    comercial ? prisma.venta.findMany({ where: { fecha: { gte: inicio }, estado: { not: "ANULADA" } }, select: { fecha: true, importeTotal: true, moneda: true } }) : Promise.resolve([]),
+    comercial ? prisma.venta.findMany({ where: { fecha: { gte: inicioGrafico, lt: ahora }, estado: { not: "ANULADA" } }, select: { fecha: true, importeTotal: true, moneda: true } }) : Promise.resolve([]),
+    comercial ? prisma.detalleVenta.groupBy({
+      by: ["productoId"],
+      where: { venta: { fecha: { gte: inicioMesActual, lt: ahora }, estado: { not: "ANULADA" } } },
+      _sum: { cantidad: true },
+      orderBy: [{ _sum: { cantidad: "desc" } }, { productoId: "asc" }],
+      take: 5,
+    }) : Promise.resolve([]),
     comercial ? prisma.cotizacion.groupBy({ by: ["estado"], _count: { _all: true } }) : Promise.resolve([]),
     comercial ? Promise.all([
       prisma.venta.count({ where: { estado: { not: "ANULADA" } } }),
@@ -60,18 +107,36 @@ export default async function DashboardPage() {
     ]) : Promise.resolve(null),
   ]);
 
+  const productosTop = productosVendidos.length > 0
+    ? await prisma.producto.findMany({
+      where: { id: { in: productosVendidos.map((producto) => producto.productoId) } },
+      select: { id: true, codigo: true, nombre: true },
+    })
+    : [];
+  const productoPorId = new Map(productosTop.map((producto) => [producto.id, producto]));
+  const topProductos = productosVendidos.flatMap((producto) => {
+    const datos = productoPorId.get(producto.productoId);
+    return datos ? [{ ...datos, unidades: producto._sum.cantidad ?? 0 }] : [];
+  });
+  let ventasMesPen = new Prisma.Decimal(0);
+  let ventasMesUsd = new Prisma.Decimal(0);
   for (const v of ventas) {
-    const i = (v.fecha.getUTCFullYear() - inicio.getUTCFullYear()) * 12 + v.fecha.getUTCMonth() - inicio.getUTCMonth();
+    const { anio, mes } = mesCalendarioPeru(v.fecha);
+    const i = anio * 12 + mes - 1 - indiceMesInicial;
     if (i >= 0 && i < 6) {
       meses[i].cantidad += 1;
       if (v.moneda === "USD") meses[i].dolares += Number(v.importeTotal);
       else meses[i].soles += Number(v.importeTotal);
+      if (anio === anioActual && mes === mesActual) {
+        if (v.moneda === "USD") ventasMesUsd = ventasMesUsd.add(v.importeTotal);
+        else ventasMesPen = ventasMesPen.add(v.importeTotal);
+      }
     }
   }
   const numeroCotizaciones = (estado: string) => cotizaciones.find((c) => c.estado === estado)?._count._all ?? 0;
   const pendientes = numeroCotizaciones("BORRADOR") + numeroCotizaciones("EMITIDA");
   const [totalVentas, saldoPen, saldoUsd, preparando] = ventaTotales ?? [0, null, null, 0];
-  const accesos = ["/dashboard/clientes", "/dashboard/ventas/crm", "/dashboard/cotizaciones", "/dashboard/ventas", "/dashboard/caja", "/dashboard/inventario", "/dashboard/compras", "/dashboard/productos"];
+  const accesos = ["/dashboard/clientes", "/dashboard/ventas/crm", "/dashboard/cotizaciones", "/dashboard/ventas", "/dashboard/caja", "/dashboard/cuentas-por-cobrar", "/dashboard/inventario", "/dashboard/compras", "/dashboard/productos", "/dashboard/logistica/despachos", "/dashboard/logistica/rutas", "/dashboard/reportes", "/dashboard/gastos"];
   const accesoRapido = accesos.map((ruta) => modulos.find((m) => m.href === ruta)).filter((m): m is (typeof modulos)[number] => !!m);
 
   return (
@@ -104,6 +169,10 @@ export default async function DashboardPage() {
             <MetricCard titulo="Categorías" valor={totalCategorias} descripcion="Categorías registradas" icono={Tags} color="violet" href="/dashboard/categorias" />
           </>}
           {superAdmin && <MetricCard titulo="Usuarios registrados" valor={totalUsuarios} descripcion="Cuentas del ERP" icono={Users} color="violet" href="/dashboard/usuarios" />}
+          {comercial && <>
+            <MetricCard titulo="Ventas del mes · PEN" valor={dinero(ventasMesPen.toNumber(), "PEN")} descripcion="Ventas emitidas no anuladas" icono={Wallet} color="green" href="/dashboard/ventas" />
+            <MetricCard titulo="Ventas del mes · USD" valor={dinero(ventasMesUsd.toNumber(), "USD")} descripcion="Ventas emitidas no anuladas; sin conversión" icono={WalletCards} color="blue" href="/dashboard/ventas" />
+          </>}
           {!comercial && !catalogo && <MetricCard titulo="Módulos disponibles" valor={modulos.length} descripcion="Accesos habilitados para tu rol" icono={LayoutDashboard} color="blue" />}
         </div>
       </section>
@@ -123,6 +192,16 @@ export default async function DashboardPage() {
             { etiqueta: "Vencidas y anuladas", cantidad: numeroCotizaciones("VENCIDA") + numeroCotizaciones("ANULADA"), clase: "bg-amber-400" },
           ]} />
         </div>
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4"><h2 className="text-base font-bold text-[#123E70]">Productos más vendidos del mes</h2><p className="text-xs text-slate-500">Top 5 por unidades en ventas no anuladas, considerando PEN y USD.</p></div>
+          {topProductos.length > 0 ? <ol className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            {topProductos.map((producto, indice) => <li key={producto.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-sm font-bold text-emerald-700">{indice + 1}</span>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-800">{producto.nombre}</p><p className="text-xs text-slate-500">Código: {producto.codigo}</p></div>
+              <span className="shrink-0 text-sm font-bold text-[#123E70]">{producto.unidades} uds.</span>
+            </li>)}
+          </ol> : <p className="text-sm text-slate-500">No hay productos vendidos este mes.</p>}
+        </section>
       </>}
 
       <section className="space-y-4">
