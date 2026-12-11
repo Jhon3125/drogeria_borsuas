@@ -23,7 +23,7 @@ export default async function DashboardLayout({
                 <VersionUpdater />
 
                 <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col bg-[#F3F7FC]">
-                    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
+                    <header className="sticky top-0 z-[var(--layer-header)] border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
                         <div className="flex items-center justify-between gap-3">
                             <Link
                                 href="/dashboard/logistica/despachos"
@@ -65,7 +65,7 @@ export default async function DashboardLayout({
                         {children}
                     </main>
 
-                    <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 backdrop-blur">
+                    <nav className="fixed inset-x-0 bottom-0 z-[var(--layer-mobile-navigation)] border-t border-slate-200 bg-white/95 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 backdrop-blur">
                         <div className="mx-auto grid max-w-3xl grid-cols-3 gap-2">
                             <Link
                                 href="/dashboard/logistica/despachos"
@@ -120,7 +120,7 @@ export default async function DashboardLayout({
             <SidebarMobile items={items} futuros={futuros} />
 
             <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-                <div className="z-10 shrink-0">
+                <div className="z-[var(--layer-header)] shrink-0">
                     <Topbar nombre={usuario.name} rol={rol} />
                 </div>
 

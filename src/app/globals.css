@@ -49,6 +49,12 @@
 }
 
 :root {
+  /* Capas compartidas: cabecera < navegación móvil < modales < drawer principal. */
+  --layer-header: 20;
+  --layer-mobile-navigation: 30;
+  --layer-modal: 70;
+  --layer-drawer: 100;
+
   /* Identidad Borsuas */
   --background: #f0f5fa;
   --foreground: #172b45;

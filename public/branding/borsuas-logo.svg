@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="220" viewBox="0 0 900 220">
+  <title>BORSUAS E.I.R.L. - Droguería Farmacéutica</title>
+  <desc>Logotipo horizontal con símbolo farmacéutico verde y tipografía blanca, diseñado para fondos azul marino.</desc>
+  <g>
+    <rect x="8" y="20" width="180" height="180" rx="34" fill="#079653"/>
+    <g transform="translate(98 110) rotate(-45)">
+      <rect x="-27" y="-66" width="54" height="132" rx="27" fill="none" stroke="#FFFFFF" stroke-width="10"/>
+      <path d="M-26 0 H26" fill="none" stroke="#FFFFFF" stroke-width="9"/>
+    </g>
+    <path d="M220 28 V192" stroke="#FFFFFF" stroke-opacity=".8" stroke-width="3"/>
+    <text x="258" y="105" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="76" font-weight="700" letter-spacing="1">BORSUAS</text>
+    <text x="262" y="151" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="31" font-weight="700" letter-spacing="4">E.I.R.L.</text>
+    <text x="262" y="188" fill="#E6F1F8" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="400" letter-spacing=".5">DROGUERÍA FARMACÉUTICA</text>
+  </g>
+</svg>

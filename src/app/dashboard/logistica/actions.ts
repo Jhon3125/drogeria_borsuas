@@ -615,5 +615,29 @@ function destinoDespacho(d: FormData, id: number) {
     return solicitado;
   }
 
+  if (solicitado.startsWith("/dashboard/logistica/despachos?") && !solicitado.startsWith("//") && !solicitado.includes("#")) {
+    try {
+      const url = new URL(solicitado, "http://borsuas.local");
+      if (url.origin !== "http://borsuas.local" || url.pathname !== "/dashboard/logistica/despachos") return "/dashboard/logistica/despachos";
+      const permitidos = new URLSearchParams();
+      const vista = url.searchParams.get("vista");
+      const despacho = url.searchParams.get("despacho");
+      const busqueda = url.searchParams.get("busqueda");
+      const estado = url.searchParams.get("estado");
+      const fecha = url.searchParams.get("fecha");
+      const pagina = url.searchParams.get("pagina");
+      if (vista && ["monitoreo", "tabla", "calendario"].includes(vista)) permitidos.set("vista", vista);
+      if (despacho && /^\d{1,10}$/.test(despacho)) permitidos.set("despacho", despacho);
+      if (busqueda && busqueda.length <= 100) permitidos.set("busqueda", busqueda);
+      if (estado && ["TODOS", "PENDIENTE", "SALIDA_CONFIRMADA", "EN_RUTA", "ENTREGADO", "REPROGRAMADO", "CANCELADO"].includes(estado)) permitidos.set("estado", estado);
+      if (fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha)) permitidos.set("fecha", fecha);
+      if (pagina && /^\d{1,5}$/.test(pagina)) permitidos.set("pagina", pagina);
+      const query = permitidos.toString();
+      return `/dashboard/logistica/despachos${query ? `?${query}` : ""}`;
+    } catch {
+      return "/dashboard/logistica/despachos";
+    }
+  }
+
   return "/dashboard/logistica/despachos";
 }

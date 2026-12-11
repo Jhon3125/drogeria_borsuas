@@ -184,11 +184,13 @@ export default function DespachoDetalleClient({
     esConductor,
     esAlmacen,
     puedeGestionarDevolucion,
+    returnTo,
 }: {
     despacho: Despacho;
     esConductor: boolean;
     esAlmacen: boolean;
     puedeGestionarDevolucion: boolean;
+    returnTo?: string;
 }) {
     const [modal, setModal] = useState<ModalAccion>(null);
     const [preview, setPreview] = useState<{
@@ -696,7 +698,7 @@ export default function DespachoDetalleClient({
                                 <input
                                     type="hidden"
                                     name="returnTo"
-                                    value={`/dashboard/logistica/despachos/${despacho.id}`}
+                                    value={returnTo ?? `/dashboard/logistica/despachos/${despacho.id}`}
                                 />
                                 <input type="hidden" name="id" value={despacho.id} />
                                 <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
@@ -715,7 +717,7 @@ export default function DespachoDetalleClient({
                                 <input
                                     type="hidden"
                                     name="returnTo"
-                                    value={`/dashboard/logistica/despachos/${despacho.id}`}
+                                    value={returnTo ?? `/dashboard/logistica/despachos/${despacho.id}`}
                                 />
                                 <input type="hidden" name="id" value={despacho.id} />
                                 <p className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
@@ -733,7 +735,7 @@ export default function DespachoDetalleClient({
                                 <input
                                     type="hidden"
                                     name="returnTo"
-                                    value={`/dashboard/logistica/despachos/${despacho.id}`}
+                                    value={returnTo ?? `/dashboard/logistica/despachos/${despacho.id}`}
                                 />
                                 <input type="hidden" name="id" value={despacho.id} />
                                 <input type="hidden" name="estado" value="ENTREGADO" />
@@ -781,7 +783,7 @@ export default function DespachoDetalleClient({
                                 <input
                                     type="hidden"
                                     name="returnTo"
-                                    value={`/dashboard/logistica/despachos/${despacho.id}`}
+                                    value={returnTo ?? `/dashboard/logistica/despachos/${despacho.id}`}
                                 />
                                 <input type="hidden" name="id" value={despacho.id} />
                                 <input type="hidden" name="estado" value="REPROGRAMADO" />
@@ -811,7 +813,7 @@ export default function DespachoDetalleClient({
                                 <input
                                     type="hidden"
                                     name="returnTo"
-                                    value={`/dashboard/logistica/despachos/${despacho.id}`}
+                                    value={returnTo ?? `/dashboard/logistica/despachos/${despacho.id}`}
                                 />
                                 <input type="hidden" name="id" value={despacho.id} />
                                 <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
